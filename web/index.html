@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Keystone cathedral</title>
+<meta name="claude:search" content="Showcase page of Keystone, a Gothic cathedral that is laid stone by stone in code. Plays a three-minute film with music, and lets a visitor build the church with a slider, move the sun through one day, compare stone and weight, watch the fall without flying buttresses, and play an organ in the calculated echo. Dark winter dusk look with stained glass. Also: 3D graphics demo, ray tracing, structural simulation, room acoustics.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Grenze:wght@500;600&display=swap">
+<style>
+:root{color-scheme:dark;--dusk:#1c1731;--deep:#100d1f;--garnet:#48102a;--snow:#f5ede7;--mist:#c9bfce;--stone:#dccfb8;--ember:#ff6246;--gut:max(5vw,18px)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--dusk);color:var(--snow);font:400 18px/1.5 "Alegreya Sans",Optima,Candara,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Grenze,"Palatino Linotype",Palatino,serif;font-weight:600;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(52px,7vw,92px);font-weight:500}
+h2{font-size:clamp(32px,4vw,52px)}
+h3{font-size:24px;margin-bottom:10px}
+p{margin:0;max-width:62ch;text-wrap:pretty}
+img,video{display:block;width:100%}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;border:0;background:none;cursor:pointer;padding:8px 16px;border-radius:3px}
+:focus-visible{outline:3px solid var(--ember);outline-offset:3px}
+section{padding-top:clamp(52px,7vw,104px)}
+.head{display:grid;gap:14px 48px;padding:0 var(--gut) clamp(22px,3vw,40px)}
+.stage{position:relative;overflow:hidden;background:var(--deep);aspect-ratio:16/9;max-height:min(86vh,1100px);width:100%}
+.stage>img,.stage>video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.under{padding:10px var(--gut) 0}
+.wait{position:absolute;left:0;bottom:0;height:4px;width:0;background:var(--ember);z-index:3}
+
+/* The first screen */
+.top{max-height:none;height:min(56.25vw,92vh);min-height:min(560px,86vh);aspect-ratio:auto}
+.top .words{position:absolute;inset:auto 0 0;padding:140px var(--gut) clamp(24px,4vw,56px);background:linear-gradient(to top,#100d1fe8,#100d1fa8 45%,#100d1f00);display:grid;gap:14px;z-index:2}
+.top .words p{font-size:clamp(18px,1.6vw,22px);line-height:1.4;max-width:58ch}
+.main{background:var(--ember);color:var(--deep);font-weight:700;font-size:19px;padding:10px 26px;justify-self:start}
+.main:hover{background:#ff7d64}
+#film{object-fit:contain;background:#000;z-index:4}
+[hidden]{display:none!important}
+.scenes{display:flex;overflow-x:auto;background:var(--deep);padding:4px var(--gut);gap:2px;scrollbar-width:thin;scrollbar-color:#ffffff33 transparent}
+.scenes button{flex:none;white-space:nowrap;color:var(--mist);padding:8px 12px;font-size:16px}
+.scenes button:hover,.scenes .now{color:var(--snow)}
+.scenes .now{box-shadow:inset 0 -3px var(--ember)}
+
+/* Sliders: the handle is a keystone */
+input[type=range]{appearance:none;-webkit-appearance:none;background:none;width:100%;height:48px;margin:0;cursor:grab;touch-action:pan-y}
+input[type=range]:active{cursor:grabbing}
+input[type=range]::-webkit-slider-runnable-track{height:4px;background:linear-gradient(to right,var(--ember) var(--p,50%),#ffffff3d var(--p,50%))}
+input[type=range]::-moz-range-track{height:4px;background:linear-gradient(to right,var(--ember) var(--p,50%),#ffffff3d var(--p,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:34px;height:38px;margin-top:-17px;background:var(--stone);clip-path:polygon(0 0,100% 0,78% 100%,22% 100%)}
+input[type=range]::-moz-range-thumb{width:34px;height:38px;border:0;border-radius:0;background:var(--stone);clip-path:polygon(0 0,100% 0,78% 100%,22% 100%)}
+.dial{display:grid;grid-template-columns:48px minmax(0,1fr) minmax(0,250px);gap:4px 20px;align-items:center}
+.go{width:48px;height:48px;padding:0;display:grid;place-items:center}
+.go i{width:0;height:0;border-left:16px solid var(--snow);border-block:10px solid transparent}
+.go.on i{width:14px;height:18px;border:solid var(--snow);border-width:0 5px}
+output{font-size:20px;font-weight:500;font-variant-numeric:tabular-nums}
+output small{display:block;font-size:16px;font-weight:400;color:var(--mist);line-height:1.3}
+.marks{display:flex;flex-wrap:wrap;gap:4px 8px;margin:6px 0 0 -12px}
+.marks button{color:var(--mist);text-align:left;padding:8px 12px}
+.marks button:hover{color:var(--snow)}
+.marks b{color:var(--snow);font-weight:700;margin-right:6px;font-variant-numeric:tabular-nums}
+
+/* Stone and weight */
+.pair{--x:50%}
+.pair #weight{clip-path:inset(0 0 0 var(--x))}
+.pair::after{content:"";position:absolute;inset:0 auto 0 var(--x);width:3px;margin-left:-1px;background:var(--stone);pointer-events:none}
+.pair::before{content:"";position:absolute;z-index:2;left:var(--x);top:50%;width:50px;height:56px;margin:-28px 0 0 -25px;background:var(--stone);clip-path:polygon(0 0,100% 0,78% 100%,22% 100%);pointer-events:none}
+.pair input{position:absolute;inset:0;height:100%;opacity:0;z-index:3;cursor:ew-resize}
+.pair:focus-within{outline:3px solid var(--ember);outline-offset:-3px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:26px 40px;padding:clamp(24px,3vw,44px) var(--gut) 0}
+.facts b{display:block;font:600 clamp(34px,3.4vw,50px)/1.05 Grenze,Palatino,serif;margin-bottom:6px}
+.facts span{color:var(--mist);display:block}
+
+/* Films that wait for a click */
+.play{position:absolute;inset:0;width:100%;height:100%;display:grid;place-items:center;z-index:2;border-radius:0}
+.play span{background:var(--ember);color:var(--deep);font-weight:700;font-size:19px;padding:12px 26px;border-radius:3px}
+.play:hover span{background:#ff7d64}
+
+/* Sound */
+.sound{background:var(--garnet);margin-top:clamp(52px,7vw,104px);padding-bottom:clamp(40px,5vw,72px)}
+.sound .stage{max-height:64vh}
+.sound .stage img{opacity:0;transition:opacity .7s}
+.sound .stage img.on{opacity:1}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.row button{background:#ffffff17}
+.row button:hover{background:#ffffff2b}
+.row button[aria-pressed=true]{background:var(--stone);color:var(--garnet);font-weight:700}
+.row .main,.row .main[aria-pressed=true]{background:var(--ember);color:var(--deep)}
+.row .main:hover{background:#ff7d64}
+.desk{display:grid;gap:20px;padding:20px var(--gut) 0}
+.keys{display:flex;position:relative;height:190px;touch-action:none;user-select:none;-webkit-user-select:none;max-width:1500px}
+.keys button{padding:0;border-radius:0 0 4px 4px;min-height:0;font-size:14px;display:flex;align-items:flex-end;justify-content:center;touch-action:none}
+.keys .w{flex:1;background:var(--snow);color:#6d5a66;border-right:1px solid var(--garnet);padding-bottom:10px}
+.keys .b{flex:0 0 0;width:0;position:relative;z-index:1;height:62%;overflow:visible}
+.keys .b::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--kw,26px);margin-left:calc(var(--kw,26px)/-2);background:#1a0a14;border-radius:0 0 4px 4px}
+.keys .b span{position:relative;color:#d9c3cd;padding-bottom:10px;width:0;display:flex;justify-content:center}
+.keys .w.on{background:var(--ember);color:var(--deep)}
+.keys .b.on::before{background:var(--ember)}
+
+/* Details */
+.wall{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:10px;padding:0 var(--gut)}
+.wall button{padding:0;text-align:left;border-radius:0;display:block;cursor:zoom-in}
+.wall img{aspect-ratio:16/9;object-fit:cover}
+.wall span{display:block;padding:8px 0 14px;font-size:17px;line-height:1.35;color:var(--mist)}
+dialog{border:0;padding:0;background:#000;max-width:100vw;max-height:100vh;width:100vw;height:100vh;cursor:zoom-out}
+dialog img{width:100%;height:100%;object-fit:contain}
+dialog::backdrop{background:#000d}
+
+.app{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:26px 10px;padding:0 var(--gut)}
+.app figure{margin:0}
+.app img{aspect-ratio:16/9}
+.app figcaption{padding-top:10px;color:var(--mist);max-width:58ch}
+.app b{color:var(--snow)}
+.open{padding:22px var(--gut) 0;max-width:none}
+.open code{font:500 16px/1.5 ui-monospace,Menlo,monospace;color:var(--stone);overflow-wrap:anywhere}
+.true ul{margin:0;padding:0;list-style:none}
+
+.true{background:var(--stone);color:var(--dusk);margin-top:clamp(52px,7vw,104px);padding-bottom:clamp(48px,6vw,88px)}
+.true .two{display:grid;gap:36px 64px;padding:0 var(--gut)}
+.true li{padding:11px 0;border-top:1px solid #1c173133}
+.true li b{font-weight:700}
+.true .head p{color:#40374f}
+
+@media(min-width:900px){
+ .head{grid-template-columns:minmax(0,5fr) minmax(0,5fr);align-items:end}
+ .true .two{grid-template-columns:1fr 1fr}
+}
+@media(max-width:760px){
+ body{font-size:17px}
+ .stage{aspect-ratio:4/3}
+ .pair,.film2{aspect-ratio:16/11}
+ .dial{grid-template-columns:48px minmax(0,1fr)}
+ .dial output{grid-column:1/-1}
+ .keys .low{display:none}
+ .keys{height:170px}
+ .top.runs{height:56.25vw;min-height:0}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.sound .stage img{transition:none}}
+</style>
+</head>
+<body>
+
+<header class="stage top" id="top">
+  <video id="loop" src="top.mp4" poster="pictures/top.jpg" muted loop playsinline preload="auto" aria-label="A half-built cathedral in snow at dusk. Stones fly to their places."></video>
+  <div class="words" id="words">
+    <h1>Keystone</h1>
+    <p>A Gothic cathedral, laid stone by stone in code. The stones carry real weight, sunlight is traced through the painted glass, and the organ sounds the way this building makes it sound.</p>
+    <button class="main" id="play">Play the film, 2:54 with sound</button>
+  </div>
+  <video id="film" controls playsinline hidden></video>
+  <div class="wait" id="film-wait"></div>
+</header>
+<nav class="scenes" id="scenes" aria-label="Scenes of the film"></nav>
+
+<section>
+  <div class="head">
+    <h2>227,847 stones, laid in building order</h2>
+    <p>Drag to build. The choir comes first, then the crossing, the nave and the west front. Walls rise before the roof, and the vault closes under it. One year of weather passes on the way.</p>
+  </div>
+  <div class="stage"><video id="work" muted playsinline poster="pictures/work.jpg" aria-label="The church grows as the slider moves"></video><div class="wait" id="work-wait"></div></div>
+  <div class="under dial">
+    <button class="go" id="work-go" aria-label="Play the building work"><i></i></button>
+    <input type="range" id="work-at" min="0" max="149" value="96" aria-label="Progress of the building work">
+    <output id="work-says" for="work-at"></output>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <h2>One day of light in the nave</h2>
+    <p>The sun stands where it stands on 30 May at 49.4° north. Each ray takes the colour of the glass that it crosses, so the windows paint the pillars at midday, and at four o’clock the west rose lands on the floor.</p>
+  </div>
+  <div class="stage"><video id="day" muted playsinline poster="pictures/day.jpg" aria-label="Coloured light moves through the nave as the slider moves"></video><div class="wait" id="day-wait"></div></div>
+  <div class="under">
+    <div class="dial">
+      <button class="go" id="day-go" aria-label="Play the day"><i></i></button>
+      <input type="range" id="day-at" min="0" max="144" value="88" aria-label="Time of day">
+      <output id="day-says" for="day-at"></output>
+    </div>
+    <div class="marks" id="marks"></div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <h2>83,982 tonnes find their way to the ground</h2>
+    <p>Drag the line. On its right side you see the same nave as weight. Each curve is a force that one block passes to the next, from 100 kg in blue to 250 tonnes in gold.</p>
+  </div>
+  <div class="stage pair" id="pair">
+    <img src="pictures/stone.jpg" alt="The nave in stone, with coloured light on the pillars">
+    <img id="weight" src="pictures/weight.jpg" alt="The same nave as a net of forces that run down through ribs and pillars">
+    <input type="range" id="pair-at" min="0" max="100" step=".5" value="50" aria-label="Line between stone and weight">
+  </div>
+  <div class="facts" id="facts"></div>
+</section>
+
+<section>
+  <div class="head">
+    <h2>Take the flying buttresses away</h2>
+    <p>Three bays lose their outer support. The thrust of the vault pushes the walls apart, beds crack, and the crown opens. The 22,795 blocks of these bays move as stiff stones that push, rub, crack and hit each other. Nobody animated the fall.</p>
+  </div>
+  <div class="stage film2"><video id="fall" playsinline poster="pictures/fall.jpg"></video><button class="play" id="fall-play"><span>Play, 33 seconds with sound</span></button><div class="wait" id="fall-wait"></div></div>
+</section>
+
+<section class="sound" id="sound">
+  <div class="head">
+    <h2>The same music in five places</h2>
+    <p>Sound is traced like light. Rays leave the organ and the choir, bounce between the same 68 million triangles, and bring back the echo for the place where you stand. In the nave a chord needs seven seconds to die away.</p>
+  </div>
+  <div class="stage" id="views"></div>
+  <div class="desk">
+    <div class="row"><button class="main" id="music" aria-pressed="false">Play the music</button><span class="row" id="places"></span></div>
+    <p id="place-says"></p>
+    <h3>Play the organ in this place</h3>
+    <div class="row" id="stops"></div>
+    <div class="keys" id="keys" aria-label="Organ keys"></div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <h2>Closer</h2>
+    <p>Every moulding, leaf, gargoyle and pane is made by code. The 123 windows hold painted scenes and figures. Choose a picture to see it large.</p>
+  </div>
+  <div class="wall" id="wall"></div>
+</section>
+
+<section>
+  <div class="head">
+    <h2>In the app the church is live</h2>
+    <p>These pictures are fixed. The Mac app calculates each picture while you walk: about 65 pictures each second on an M5 Max, and about 60 during the fall.</p>
+  </div>
+  <div class="app" id="app"></div>
+  <p class="open">Walk with W A S D, or fly. To open the app on the Mac where it was made: <code>open ~/Developer/keystone/build/Keystone.app</code></p>
+</section>
+
+<section class="true">
+  <div class="head">
+    <h2>What is calculated, and what is not</h2>
+    <p>The church is an invention, not a copy of a real one. No model, picture, sound or piece of music was downloaded.</p>
+  </div>
+  <div class="two">
+    <div><h3>Calculated</h3><ul>
+      <li><b>Balance.</b> 182,000 blocks touch in 690,862 beds. The beds push and rub, but hardly pull. Only 0.003 % of the weight finds no way down.</li>
+      <li><b>Fall.</b> All beds and masses are solved together, 60 pictures for each second. 15 seconds of fall took 9 minutes.</li>
+      <li><b>Light.</b> Sun, sky and 228 candles, with colour from the glass and beams in the dusty air.</li>
+      <li><b>Echo.</b> In a plain stone room the method gives 10.54 seconds. Eyring’s formula, the usual one, gives 10.54.</li>
+      <li><b>Music.</b> Score, organ pipes and singers come from code.</li>
+    </ul></div>
+    <div><h3>Simplified or drawn</h3><ul>
+      <li><b>Iron.</b> 1.9 % of the beds could not hold with stone alone. They got iron cramps, as many old churches did.</li>
+      <li><b>Three bays only</b> can fall. The rest of the church stands still around them.</li>
+      <li><b>Small chips, breaking glass and falling candle crowns</b> follow simple rules. The look of the dust was set by eye.</li>
+      <li><b>Pulses on the force lines</b> are decoration. The lines are not.</li>
+      <li><b>Loudness.</b> Far places and the street are louder here than they would be, so that you hear them well. Closed windows do not hold back the sound.</li>
+    </ul></div>
+  </div>
+</section>
+
+<dialog id="big"><img alt=""></dialog>
+
+<script>
+{
+const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const count=n=>Math.round(n).toLocaleString('en-US');
+
+// A whole file, with real progress. The page plays films from memory, because not every server lets a player jump inside a file.
+async function load(url,type,bar){
+  try{
+    const r=await fetch(url); if(!r.ok) throw new Error(url+' '+r.status);
+    const all=+r.headers.get('content-length')||0, reader=r.body.getReader(), parts=[]; let n=0;
+    for(;;){ const {done,value}=await reader.read(); if(done) break; parts.push(value); n+=value.length; if(bar) bar.style.width=(all?100*Math.min(1,n/all):100*(1-Math.exp(-n/9e6)))+'%'; }
+    return new Blob(parts,{type});
+  }finally{ if(bar) bar.style.width=0; }
+}
+const near=(el,go)=>new IntersectionObserver((e,o)=>{ if(e.some(x=>x.isIntersecting)){ o.disconnect(); go(); } },{rootMargin:'120% 0px'}).observe(el);
+
+// One voice at a time: what starts now stops the others, also a film that is still on its way
+let turn=0;
+function alone(what){ turn++; if(what!==film) film.pause(); if(what!==$('fall')) $('fall').pause(); if(what!=='music') hush(); return turn; }
+
+// ------------------------------------------------ the film: 18 shots that join on one time line
+const BAR=10/3, SCENES=[[1,'Before the first stone'],[5,'The choir rises'],[9,'Closing the vault'],[13,'Seasons'],[16,'Inside the nave'],[19,'The west front'],[23,'Keystone'],[25,'Morning light'],[28,'The painted glass'],[30,'Colour crosses the floor'],[32,'The crossing'],[34,'Night'],[36,'Candle crowns'],[38,'The organ'],[40,'The choir at night'],[42,'The evening sun'],[44,'Flying buttresses'],[47,'Evening over the hill']].map(([b,name])=>({t:(b-1)*BAR,name}));
+const END=174.36, TYPE='video/mp4; codecs="avc1.640029, mp4a.40.2"', film=$('film');
+let wanted=0;  // where the film begins, chosen before it was there
+function join(v){
+  const ms=new MediaSource(); v.src=URL.createObjectURL(ms);
+  ms.addEventListener('sourceopen',()=>{
+    const sb=ms.addSourceBuffer(TYPE); sb.timestampOffset=-.066; ms.duration=END; let busy=false, tries=0;
+    const has=k=>{ const a=SCENES[k].t+.2, z=(SCENES[k+1]?.t??END)-.2, b=sb.buffered; for(let i=0;i<b.length;i++) if(b.start(i)<=a&&z<=b.end(i)) return true; return false; };
+    const does=work=>new Promise((ok,no)=>{ const end=e=>{ sb.removeEventListener('updateend',end); sb.removeEventListener('error',end); e.type==='error'?no(new Error('this part cannot be read')):ok(); }; sb.addEventListener('updateend',end); sb.addEventListener('error',end); try{ work(); }catch(e){ sb.removeEventListener('updateend',end); sb.removeEventListener('error',end); no(e); } });
+    async function next(){
+      if(busy||ms.readyState==='closed') return; const t=v.readyState?v.currentTime:wanted; let k=0; while(k+1<SCENES.length&&SCENES[k+1].t<=t+.05) k++;
+      while(k<SCENES.length&&has(k)) k++;
+      if(k===SCENES.length||SCENES[k].t>t+50) return;
+      busy=true;
+      try{
+        const data=await (await load(`film/${String(k).padStart(2,'0')}.mp4`,'',v.readyState<3?$('film-wait'):null)).arrayBuffer();
+        try{ await does(()=>sb.appendBuffer(data)); }
+        catch(e){ if(e.name!=='QuotaExceededError'||v.currentTime<20) throw e; await does(()=>sb.remove(0,v.currentTime-10)); await does(()=>sb.appendBuffer(data)); }
+        if(!has(k)) throw new Error(`part ${k} is not complete`);
+        if(has(SCENES.length-1)) ms.endOfStream();  // so that the player knows where the film ends; a later shot opens the line again
+        tries=0; busy=false; next();
+      }catch{ if(++tries<4) setTimeout(()=>{ busy=false; next(); },1500*tries); else fail(film,'A part of the film did not load. Reload the page to try again.'); }  // busy until the next try, and for good after the last one
+    }
+    v.addEventListener('timeupdate',next); v.addEventListener('seeking',next); next();
+  },{once:true});
+}
+function fail(v,text){ const p=document.createElement('p'); p.textContent=text; p.style.cssText='position:absolute;inset:auto 0 20px;margin:auto;text-align:center;max-width:none;z-index:9'; v.parentNode.append(p); }
+let opened=false;
+film.addEventListener('loadedmetadata',()=>{ if(wanted) film.currentTime=wanted; });
+async function show(t){
+  const mine=alone(film); $('loop').pause(); $('words').hidden=true; film.hidden=false; $('top').classList.add('runs'); if(t!=null) t+=.02;
+  if(film.readyState){ if(t!=null) film.currentTime=t; } else wanted=t??0;
+  if(!opened){ opened=true;
+    if(window.MediaSource&&MediaSource.isTypeSupported(TYPE)) join(film);
+    else { film.load(); try{ film.src=URL.createObjectURL(await load('film/small.mp4','video/mp4',$('film-wait'))); }catch{ return fail(film,'The film did not load. Reload the page to try again.'); } }  // load() inside the click allows a phone to start the sound later, when the file has arrived
+  }
+  if(mine===turn) film.play().catch(()=>{});  // where the browser wants another touch, the player shows its own button
+}
+film.addEventListener('play',()=>alone(film));
+$('play').onclick=()=>show();
+$('scenes').innerHTML=SCENES.map(s=>`<button>${esc(s.name)}</button>`).join('');
+[...$('scenes').children].forEach((b,i)=>b.onclick=()=>{ $('top').scrollIntoView(); show(SCENES[i].t); });
+film.addEventListener('timeupdate',()=>[...$('scenes').children].forEach((b,i)=>{ const on=film.currentTime>=SCENES[i].t&&film.currentTime<(SCENES[i+1]?.t??1e9); if(on!==b.classList.contains('now')){ b.classList.toggle('now',on); if(on) $('scenes').scrollTo({left:b.offsetLeft-$('scenes').clientWidth/2+b.offsetWidth/2,behavior:calm?'auto':'smooth'}); } }));
+film.addEventListener('ended',()=>{ film.hidden=true; $('words').hidden=false; $('top').classList.remove('runs'); $('play').textContent='Play the film again'; if(!calm) $('loop').play().catch(()=>{}); });
+if(!calm){ const top=$('loop'); top.play().catch(()=>{}); new IntersectionObserver(e=>{ if(film.hidden) e[0].isIntersecting?top.play().catch(()=>{}):top.pause(); }).observe($('top')); }
+
+// ------------------------------------------------ sliders that move a film
+function dial(id,says){
+  const v=$(id), at=$(id+'-at'), go=$(id+'-go'), last=+at.max; let ready=false, runs=false;
+  const paint=()=>{ at.style.setProperty('--p',100*at.value/last+'%'); $(id+'-says').innerHTML=says(+at.value); };
+  const seek=()=>{ if(!ready||runs||v.seeking) return; const t=(+at.value+.5)/30; if(Math.abs(v.currentTime-t)>.01) v.currentTime=t; };
+  const stop=()=>{ if(runs){ runs=false; v.pause(); go.classList.remove('on'); } };
+  const step=()=>{ if(!runs) return; at.value=Math.min(last,Math.floor(v.currentTime*30)); paint(); if(v.ended||at.value>=last){ stop(); return; } requestAnimationFrame(step); };
+  v.addEventListener('seeked',()=>seek()); at.addEventListener('pointerdown',()=>{ if(!ready&&v.src) v.play().then(()=>{ v.pause(); ready=true; seek(); }).catch(()=>{}); });  // a phone that saves power loads nothing before the first touch
+  at.addEventListener('input',()=>{ stop(); paint(); seek(); });
+  go.onclick=()=>{ if(runs) return stop(); if(!v.src) return; ready=true; if(+at.value>=last) at.value=0; v.currentTime=(+at.value+.5)/30; v.playbackRate=.45; runs=true; go.classList.add('on'); v.play().then(step).catch(stop); };
+  near(v,async()=>{ try{ const url=URL.createObjectURL(await load(id+'.mp4','video/mp4',$(id+'-wait'))); v.addEventListener('loadedmetadata',()=>{ v.currentTime=(+at.value+.5)/30; },{once:true}); v.addEventListener('seeked',()=>{ ready=true; },{once:true}); v.preload='auto'; v.src=url; v.load(); }catch{ fail(v,'This part did not load. Reload the page to try again.'); } });
+  paint(); return n=>{ stop(); at.value=n; paint(); seek(); };
+}
+let laid=[]; const season=u=>u<.16?'Spring':u<.40?'Summer':u<.60?'Autumn':u<.90?'Winter':'Spring';
+const work=dial('work',n=>`${laid.length?count(laid[n])+' stones':Math.round(100*n/149)+' %'}<small>${season(n/149)}</small>`);
+fetch('laid.json').then(r=>r.json()).then(a=>{ if(!Array.isArray(a)) return; laid=[...Array(150)].map((_,i)=>{ const t=i<149?(.025+.975*i/149)*(a.length-1):a.length-1, k=Math.min(a.length-2,Math.floor(t)); return a[k]+(a[k+1]-a[k])*(t-k); }); work($('work-at').value); }).catch(()=>{});
+const clock=n=>{ const m=Math.round((5+18*n/144)*60/5)*5; return `${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`; };
+const LIGHT=[[0,'Sunrise behind the choir'],[14,'Cool light from the north windows'],[42,'The sun reaches the south windows'],[50,'Colours stand on the pillars'],[66,'The colours move east'],[80,'The west rose wakes up'],[86,'The west rose lies on the floor'],[96,'Evening light'],[113,'Candles are lit'],[126,'228 candles']];
+const day=dial('day',n=>`${clock(n)}<small>${LIGHT.findLast(l=>l[0]<=n)[1]}</small>`);
+$('marks').innerHTML=[[53,'colours on the pillars'],[88,'the west rose on the floor'],[132,'candlelight']].map(([n,s])=>`<button data-n="${n}"><b>${clock(n)}</b>${s}</button>`).join('');
+$('marks').onclick=e=>{ const b=e.target.closest('button'); if(b) day(+b.dataset.n); };
+
+// ------------------------------------------------ stone and weight
+$('pair-at').oninput=e=>$('pair').style.setProperty('--x',e.target.value+'%');
+$('facts').innerHTML=[['690,862','beds between the blocks pass the load on'],['871,427','curves show it, and none of them is drawn by hand'],['662 t','press on one pier stone in the nave, which weighs 3.8 t'],['1.9 %','of the beds need iron cramps to hold']].map(([b,s])=>`<div><b>${b}</b><span>${s}</span></div>`).join('');
+
+// ------------------------------------------------ the fall
+$('fall-play').onclick=async()=>{
+  const v=$('fall'), mine=alone(v); $('fall-play').hidden=true;
+  try{ if(!v.src){ v.load(); v.src=URL.createObjectURL(await load('the-fall.mp4','video/mp4',$('fall-wait'))); } v.controls=true; if(mine===turn) await v.play(); }catch{ if(!v.src) fail(v,'The film did not load. Reload the page to try again.'); }
+};
+$('fall').addEventListener('play',()=>alone($('fall')));
+
+// ------------------------------------------------ sound
+const PLACES=[['dry','Without the building','An open field at dusk. The music has no echo, and it is thin.'],['nave','Nave','The organ stands behind you and above you, and 90 metres of church answer it.'],['choir','Choir','Between the singers. They are close and clear, and the organ is far away.'],['vault','Under the vault','29 metres above the floor, where the sound of the whole church collects.'],['street','Street','Outside between the houses. The walls keep most of the sound inside.']];
+const LIFT={dry:2.4,nave:1,choir:.9,vault:1.3,street:2}, LONG=40/3;  // four bars; the files run on for a moment, so the joint can lie anywhere
+let place='nave', ctx, out, song=null; const tunes={}, halls={};
+$('views').innerHTML=PLACES.map(p=>`<img src="pictures/${p[0]}.jpg" alt="${esc(p[1])}" ${p[0]===place?'class="on"':'loading="lazy"'} data-p="${p[0]}">`).join('');
+$('places').innerHTML=PLACES.map(p=>`<button data-p="${p[0]}" aria-pressed="${p[0]===place}">${esc(p[1])}</button>`).join('');
+$('place-says').textContent=PLACES.find(p=>p[0]===place)[2];
+function start(){
+  if(!ctx){ ctx=new (window.AudioContext||webkitAudioContext)({latencyHint:'interactive'}); out=ctx.createDynamicsCompressor(); out.threshold.value=-9; out.knee.value=6; out.ratio.value=12; out.attack.value=.004; out.release.value=.3; out.connect(ctx.destination); }
+  if(ctx.state!=='running') ctx.resume().catch(()=>{}); return ctx;
+}
+const sound=async url=>ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+const glide=(p,to,s)=>{ p.cancelScheduledValues(ctx.currentTime); p.setTargetAtTime(to,ctx.currentTime,s); };
+function tune(p){  // the music at one place, in step with the others
+  return (tunes[p]??={wait:sound(`sound/${p}.mp3`).then(d=>{ tunes[p].data=d; if(song) begin(p); }).catch(()=>{ delete tunes[p]; })}).wait;
+}
+function begin(p){ const q=tunes[p]; if(!q?.data||q.node||!song) return; q.gain=ctx.createGain(); q.gain.gain.value=0; q.gain.connect(out); q.node=ctx.createBufferSource(); q.node.buffer=q.data; q.node.loop=true; q.node.loopStart=.1; q.node.loopEnd=.1+LONG; q.node.connect(q.gain); const t=Math.max(song,ctx.currentTime+.03); q.node.start(t,.1+(t-song)%LONG); glide(q.gain.gain,p===place?LIFT[p]:0,.12); }
+const label=(text,on)=>{ $('music').textContent=text; $('music').setAttribute('aria-pressed',on); };
+function hush(){ label('Play the music',false); if(!song) return; song=null; for(const q of Object.values(tunes)) if(q.node){ glide(q.gain.gain,0,.15); q.node.stop(ctx.currentTime+1); q.node=null; } }
+$('music').onclick=async()=>{
+  if($('music').getAttribute('aria-pressed')==='true'){ turn++; return hush(); } start(); const mine=alone('music'), p=place; label('Loading',true); await tune(p); if(mine!==turn) return;
+  if(!tunes[p]) return label('The music did not load. Try again',false); song=ctx.currentTime+.05; label('Stop the music',true);
+  for(const q in tunes) begin(q); for(const q of PLACES) tune(q[0]);
+};
+$('places').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; place=b.dataset.p;
+  for(const x of $('places').children) x.setAttribute('aria-pressed',x===b); for(const i of $('views').children) i.classList.toggle('on',i.dataset.p===place); $('place-says').textContent=PLACES.find(p=>p[0]===place)[2];
+  if(ctx){ start(); if(song){ tune(place); for(const p in tunes) if(tunes[p].gain) glide(tunes[p].gain.gain,p===place?LIFT[p]:0,.12); } if(bus) enter(place); }
+};
+
+// The organ: every pipe is a sum of harmonics with the levels of its kind, and the traced echo of the place does the rest
+const db=x=>10**(x/20), hz=m=>440*2**((m-69)/12);
+const OPEN=[0,-5,-10,-15,-20,-24,-29,-33,-38,-42,-46,-50], STOPPED=[0,-36,-13,-42,-27,-48,-36,-54,-46], STRING=[-5,-2,-3,-6,-9,-12,-15,-18,-21,-24,-27,-30,-33,-36,-39,-42];
+const reed=(k,f)=>-1.35*(k-1)+5.5*Math.exp(-(Math.log2(f/1150)**2)/1.1)+(k===1?-3:0)+(k&1?.8:0);
+const level=(kind,k,f)=>(kind==='open'?OPEN[k-1]??-50-3*(k-12):kind==='stopped'?STOPPED[k-1]??-90:kind==='string'?STRING[k-1]??-90:reed(k,f*k))-6*Math.max(0,Math.log2(f*k/3800));
+const STOPS=[['Bourdon 16','stopped',.5,1],['Flute 8','stopped',1,.8],['Principal 8','open',1,.85],['Octave 4','open',2,.52],['Mixture','mixture',1,.5],['Gamba 8','string',1,.52],['Trumpet 8','reed',1,.95],['Bombarde 16','reed',.5,1]];
+const drawn=new Set([0,1,2,3]), waves=new Map(), held=new Map(); let bus, puff;
+function pipe(s,m){
+  const id=s*128+m; if(waves.has(id)) return waves.get(id); const [,kind,foot,vol]=STOPS[s], f=hz(m)*foot, N=kind==='mixture'?90:Math.max(2,Math.min(48,Math.floor(11000/f))), re=new Float32Array(N+1), im=new Float32Array(N+1);
+  const add=(k,a)=>{ if(k>N) return; const p=Math.random()*6.2832; re[k]+=a*Math.sin(p); im[k]+=a*Math.cos(p); };
+  if(kind==='mixture') for(let h of [4,6,8,12]){ while(f*h>5200) h/=2; for(let k=1;k<=6&&f*h*k<12000;k++) add(h*k,db(level('open',k,f*h))*.55); }
+  else for(let k=1;k<=N;k++) add(k,db(level(kind,k,f)+(Math.random()*3-1.5)*1.4));
+  let e=0; for(let k=1;k<=N;k++) e+=(re[k]**2+im[k]**2)/2; const g=vol/Math.sqrt(e)*(130/Math.max(f,40))**.22, isReed=kind==='reed';
+  const w={wave:ctx.createPeriodicWave(re,im,{disableNormalization:true}),f:f*2**((Math.random()*3.2-1.6)/1200),g,on:Math.min(.22,Math.max(.014,(isReed?.030:.042)*(260/f)**.38+.012)),off:.05+14/f,chiff:isReed?.03:kind==='stopped'?.22:.12}; waves.set(id,w); return w;
+}
+function enter(p){  // the echo of one place; the old one dies away while the new one begins
+  if(!bus){ bus=ctx.createGain(); const n=ctx.createBuffer(1,ctx.sampleRate*.3,ctx.sampleRate), d=n.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*Math.exp(-i/ctx.sampleRate/.035); puff=n; }
+  const h=halls[p]??=open(p); for(const q in halls) glide(halls[q].send.gain,q===place?1:0,.06); return h.wait;
+}
+function open(p){
+  const h={send:ctx.createGain(),done:false}, g=ctx.createGain(); h.send.gain.value=0; bus.connect(h.send);
+  h.wait=(async()=>{
+    if(p==='dry'){ g.gain.value=.05; h.send.connect(g).connect(out); }
+    else { const c=ctx.createConvolver(), rooms=await (await fetch('sound/rooms.json')).json(); c.normalize=false; c.buffer=await sound(`sound/${p}-room.wav`); g.gain.value=rooms[p].gain*{nave:1.6,choir:3,vault:2.2,street:3.5}[p]; h.send.connect(c).connect(g).connect(out); }
+    h.done=true;
+  })().catch(()=>{ h.send.disconnect(); delete halls[p]; $('place-says').textContent='The echo of this place did not load. Press a key to try again.'; });
+  return h;
+}
+function press(m){
+  if(held.has(m)) return; start(); held.set(m,[]); keyOf(m)?.classList.add('on'); const go=()=>{ const v=held.get(m); if(!v||v.length) return; const t=ctx.currentTime;
+    for(const s of drawn){ const p=pipe(s,m), o=ctx.createOscillator(), g=ctx.createGain(); o.setPeriodicWave(p.wave); o.frequency.setValueAtTime(p.f*.988,t); o.frequency.setTargetAtTime(p.f,t,p.on*.6); g.gain.setValueAtTime(0,t); g.gain.setTargetAtTime(p.g,t,p.on/2.6); o.connect(g).connect(bus); o.start(t);
+      const n=ctx.createBufferSource(), f=ctx.createBiquadFilter(), a=ctx.createGain(); n.buffer=puff; f.type='bandpass'; f.frequency.value=Math.min(9000,p.f*2.6); f.Q.value=1.4; a.gain.value=p.chiff*2.2; n.connect(f).connect(a).connect(bus); n.start(t); v.push({o,g,off:p.off}); } };
+  halls[place]?.done?go():enter(place).then(go);
+}
+function lift(m){ const v=held.get(m); if(!v) return; held.delete(m); keyOf(m)?.classList.remove('on'); const t=ctx.currentTime; for(const {o,g,off} of v){ g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0,t,off); o.stop(t+off*7); } }
+$('stops').innerHTML=STOPS.map((s,i)=>`<button data-s="${i}" aria-pressed="${drawn.has(i)}">${s[0]}</button>`).join('');
+$('stops').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; const i=+b.dataset.s; drawn.has(i)?drawn.delete(i):drawn.add(i); b.setAttribute('aria-pressed',drawn.has(i)); };
+const LETTER={a:60,w:61,s:62,e:63,d:64,f:65,t:66,g:67,y:68,h:69,u:70,j:71,k:72,o:73,l:74,p:75,';':76}, black=m=>[1,3,6,8,10].includes(m%12);
+$('keys').innerHTML=[...Array(41)].map((_,i)=>{ const m=36+i, l=Object.keys(LETTER).find(k=>LETTER[k]===m)?.toUpperCase()??''; return `<button class="${black(m)?'b':'w'}${m<60?' low':''}" data-m="${m}" tabindex="-1" aria-label="${['C','C sharp','D','D sharp','E','F','F sharp','G','G sharp','A','A sharp','B'][m%12]} ${Math.floor(m/12)-1}"><span>${l}</span></button>`; }).join('');
+const keyOf=m=>$('keys').querySelector(`[data-m="${m}"]`), touch=new Map(), down=new Map(), spot=e=>e.code||e.key.toLowerCase();  // letters are kept by their place on the keyboard, because Shift can change the letter before the key is released
+const under=e=>{ const k=document.elementFromPoint(e.clientX,e.clientY)?.closest?.('#keys button'); return k?+k.dataset.m:null; };
+const move=(id,m)=>{ const was=touch.get(id); if(was===m) return; touch.set(id,m); if(was!=null&&![...touch.values()].includes(was)) lift(was); if(m!=null) press(m); };
+$('keys').addEventListener('pointerdown',e=>{ e.preventDefault(); try{ e.target.releasePointerCapture(e.pointerId); }catch{} move(e.pointerId,under(e)); });
+addEventListener('pointermove',e=>{ if(touch.has(e.pointerId)) move(e.pointerId,under(e)); });
+const leave=id=>{ if(touch.has(id)){ move(id,null); touch.delete(id); } }, rest=()=>{ for(const m of [...held.keys()]) lift(m); touch.clear(); down.clear(); };
+addEventListener('pointercancel',e=>leave(e.pointerId));
+addEventListener('pointerup',e=>{ if(!touch.has(e.pointerId)) return; const first=ctx.state!=='running'; start(); first?setTimeout(leave,600,e.pointerId):leave(e.pointerId); });  // on a phone the sound may start only when the finger leaves the first key; so this first tone lasts a moment longer
+let listening=false; new IntersectionObserver(e=>{ listening=e[0].isIntersecting; if(listening&&!bus){ start(); enter(place); } if(!listening) rest(); }).observe($('keys'));  // the echo is there before the first key goes down
+addEventListener('keydown',e=>{ if(e.key==='Meta') return rest(); const m=LETTER[e.key.toLowerCase()]; if(m&&listening&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){ e.preventDefault(); down.set(spot(e),m); press(m); } });
+addEventListener('keyup',e=>{ const m=down.get(spot(e)); down.delete(spot(e)); if(m) lift(m); }); addEventListener('blur',rest);
+const size=new ResizeObserver(()=>{ const w=$('keys').querySelector('.w:not(.low)').offsetWidth; $('keys').style.setProperty('--kw',Math.round(w*.62)+'px'); }); size.observe($('keys'));
+
+// ------------------------------------------------ details
+$('wall').innerHTML=[['rose','Midday sun through the south rose'],['crossing','The crossing, 38 metres high, seen from the floor'],['organ','The organ in the west, with the evening sun above it'],['roof','Gargoyles and flying buttresses on the south side'],['apse','Chapels around the choir at sunrise'],['west','The west front in the evening']].map(([f,s])=>`<button data-f="${f}"><img src="pictures/${f}.jpg" alt="" loading="lazy"><span>${esc(s)}</span></button>`).join('');
+$('app').innerHTML=[['build','Build','Let the work run, or stop it at any stone.','the south rose with scaffolds beside it'],['light','Light','Set hour, day, clouds, mist, snow and candles.','the choir by candlelight'],['weight','Weight','See the forces, cut the church into a slice, and take the flying buttresses away.','the forces under the vault'],['sound','Sound','Play the organ with twelve stops, and see its sound run through the nave. A click on a stone tells you its weight and its load.','the nave, a label on one stone, and the organ keys']].map(([f,t,s,alt])=>`<figure><img src="pictures/app-${f}.jpg" alt="The app: ${alt}" loading="lazy"><figcaption><b>${t}.</b> ${s}</figcaption></figure>`).join('');
+$('wall').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; const i=$('big').firstElementChild; i.src=`pictures/${b.dataset.f}.jpg`; i.alt=b.textContent; $('big').showModal(); };
+$('big').onclick=()=>$('big').close();
+}
+</script>
+</body>
+</html>
