@@ -1,0 +1,33 @@
+name: Publish the live page
+on:
+  push:
+    branches: [main]
+    paths: [web/index.html, .github/workflows/pages.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      # The films, pictures and sounds of the page are too large for git. They come with the latest release
+      - run: |
+          gh release download --pattern keystone-page.zip
+          unzip -q keystone-page.zip -d site
+          cp web/index.html site/
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5
