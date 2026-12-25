@@ -1463,14 +1463,15 @@ static void setSymbol(NSButton* b, NSString* n) {
   } else if (is(@"inner")) _live->tell([x](World& w) { w.inner = (int)x; });
   else if (is(@"say")) {
     const World& w = _r.w;
-    fprintf(stderr,
-            "panel %d film %.2f work %.3f fall %.2f eye %.2f %.2f %.2f yaw %.2f pitch %.2f | gpu %.1f ms, %.1f "
-            "pictures a second, inner height %d, echo %.2f s, song %.1f, tag %s / %s / %s | forces %d slice %d taken "
-            "%d building %d plays %d music %d %.2f, bar %.1f%s\n",
-            w.panel, w.film, w.work, w.fall, w.eye.x, w.eye.y, w.eye.z, w.yaw, w.pitch, _r.gpu, _r.fps, _r.inner,
-            _r.echo, _sound.hall->songAt(), _r.tag.name.c_str(), _r.tag.what.c_str(), _r.tag.load.c_str(), w.forces,
-            w.slice, w.taken, w.building, w.plays, (int)_sound.filmPlays, _sound.filmTime, _bar.alphaValue,
-            _bar.hidden ? " away" : "");
+    fprintf(
+        stderr,
+        "panel %d film %.2f work %.3f fall %.2f eye %.2f %.2f %.2f yaw %.2f pitch %.2f | gpu %.1f ms, %.2f GB, %.1f "
+        "pictures a second, inner height %d, echo %.2f s, song %.1f, tag %s / %s / %s | forces %d slice %d taken "
+        "%d building %d plays %d music %d %.2f, bar %.1f%s\n",
+        w.panel, w.film, w.work, w.fall, w.eye.x, w.eye.y, w.eye.z, w.yaw, w.pitch, _r.gpu, _r.held, _r.fps, _r.inner,
+        _r.echo, _sound.hall->songAt(), _r.tag.name.c_str(), _r.tag.what.c_str(), _r.tag.load.c_str(), w.forces,
+        w.slice, w.taken, w.building, w.plays, (int)_sound.filmPlays, _sound.filmTime, _bar.alphaValue,
+        _bar.hidden ? " away" : "");
   }
 }
 @end

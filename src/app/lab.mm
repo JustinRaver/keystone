@@ -277,5 +277,6 @@ static int pace(Lab& L, const Args& A) {
 }
 int lab(Renderer& R, const Scene& s, Fall* fall, const Film& film, const Args& A) {
   Lab L{R, s, fall, film};
+  R.fresh = num(A, "fresh", 1);
   return A.count("truth") ? truth(L, A) : A.count("pace") ? pace(L, A) : cuts(L, A);
 }

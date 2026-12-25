@@ -2,7 +2,7 @@
 #pragma once
 #include "kit.h"
 
-struct Order {  // stones of each zone in laying order; then all glass; then all flames
+struct Order {  // stones of each zone in laying order; then all glass; then all flames; then what was there before
   // stones of a few runs that leave together when the church is opened: all their blocks, or carved stones of nearly
   // the same height. run: the first of these runs; from, to: places in `leave`; low, high: measured from the slanting
   // front
@@ -24,11 +24,18 @@ struct Order {  // stones of each zone in laying order; then all glass; then all
   std::vector<uint32_t> ord, tri;  // stone at each place, first triangle at each place (one more entry than stones)
   std::vector<uint32_t> leave;     // places of the stones that leave when the church is opened, slice by slice
   std::vector<float> t;            // laying time at each place
-  std::vector<Zone> zones;         // the last two are glass and flames
+  std::vector<Zone> zones;
   explicit Order(const Scene& s);
-  size_t glass() const { return zones.size() - 2; }
-  size_t flames() const { return zones.size() - 1; }
+  size_t glass() const { return works; }
+  size_t flames() const { return works + 1; }
+  // the end of all places whose stones can move
+  uint32_t end() const { return zones[flames()].s0 + zones[flames()].n; }
+
+ private:
+  size_t works;  // number of zones in which stones are laid
 };
+// Puts the triangles and the corners of the scene into this order
+void arrange(Scene& s, const Order& o);
 // The church opened, for the title: it stands below a slanting front, and above the front every stone hangs in the air,
 // the higher the further from its place. When the front goes down, the stones leave
 // front: its height at the crossing; clock: seconds, for the slow turning of the stones

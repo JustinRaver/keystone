@@ -72,7 +72,7 @@ struct Report {
   double length = 1;
   uint32_t laid = 0, stones = 0;
   float echo = 0, fallLength = 0;
-  float gpu = 0, fps = 0;
+  float gpu = 0, fps = 0, held = 0;  // held: GB in the memory of the GPU
   int inner = 0;
   bool ready = false, forces = false, fall = false;
   bool inside = false;
@@ -121,6 +121,7 @@ class Live {
   void levels();
   void still();
   void choose();
+  void resize();
   void tell(const Moment& n);
   bool savePicture(const Moment& n, const std::string& path);
   // places in the order of the work
@@ -151,6 +152,7 @@ class Live {
   // a new scene has its own cost: it is measured at once
   Moment last;
   bool cut = true;
+  int slow = 1;  // a test: the work of a chip that needs this many times as long
   double before = 0, clock = 0;
   float dt = 1 / 60.f, inside = 0;
   int step = 0, wait = 0, seen = 0, rose = 0, barred = 0, finest = 0;
@@ -161,6 +163,7 @@ class Live {
     pictures = 10;
   }
   std::vector<uint8_t>* peekInto = nullptr;
+  int peekW = 0, peekH = 0;
   std::condition_variable peeked;
   std::atomic<float> gpu{0};
   std::atomic<double> gpuEnd{0};

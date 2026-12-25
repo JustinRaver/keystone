@@ -1,6 +1,7 @@
 // Masonry kit: every visible thing is a "stone" with its own triangles, centre and laying time.
 #pragma once
 #include <simd/simd.h>
+#include <sys/mman.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -88,11 +89,12 @@ struct Prim {
   uint32_t meta;
 };
 struct Stone {
-  uint32_t i0, in, v0, vn;
+  uint32_t i0, in, v0, vn;  // its indices and its corners
   f3 lo, hi;
   float t, t2;  // laid at t; scaffolds and cranes leave again at t2
   uint8_t mat, kind;
   uint16_t zone;
+  uint32_t seed;  // for the chances of its flight
   f3 mid() const { return (lo + hi) * 0.5f; }
 };
 const uint32_t BLOCK = 44, FACES = 12;  // triangles of a block with bevels; its six faces come first
@@ -264,10 +266,37 @@ struct Builder {
   void glass(const std::vector<f2>& outline, f3 o, f3 u, f3 v, f3 n, f2 size, int tex, float open);
 };
 
+// A row in whole pages of memory, which the GPU can read where they are. New elements are not set to zero
+template <class T>
+struct Pages {
+  typedef T value_type;
+  static const size_t PAGE = 16384;
+  static size_t bytes(size_t n) { return (n * sizeof(T) + PAGE - 1) / PAGE * PAGE; }
+  T* allocate(size_t n) {
+    void* p = mmap(nullptr, bytes(n), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+    if (p == MAP_FAILED) throw std::bad_alloc();
+    return (T*)p;
+  }
+  void deallocate(T* p, size_t n) { munmap(p, bytes(n)); }
+  template <class U>
+  void construct(U* p) {
+    ::new ((void*)p) U;
+  }
+  bool operator==(const Pages&) const { return true; }
+};
+template <class T>
+using Row = std::vector<T, Pages<T>>;
+// Gives the pages behind the first n elements back to the system; what was there reads as zero
+template <class T>
+void shed(Row<T>& row, size_t n) {
+  const size_t from = Pages<T>::bytes(n), to = Pages<T>::bytes(row.size());
+  if (from < to)
+    mmap((char*)row.data() + from, to - from, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE | MAP_FIXED, -1, 0);
+}
 struct Scene {
-  std::vector<PF3> pos;
-  std::vector<uint32_t> idx;
-  std::vector<Prim> prim;
+  Row<PF3> pos;
+  Row<uint32_t> idx;
+  Row<Prim> prim;
   std::vector<Stone> stones;
   std::vector<Window> windows;
   std::vector<Candle> candles;

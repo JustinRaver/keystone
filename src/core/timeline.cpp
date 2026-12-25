@@ -4,7 +4,7 @@
 
 Order::Order(const Scene& s) {
   // what stood there before the work is a zone of its own
-  size_t nz = s.group.size();
+  const size_t nz = works = s.group.size();
   std::vector<std::vector<uint32_t>> z(nz + 2), old(nz);
   for (uint32_t i = 0; i < s.stones.size(); i++) {
     const Stone& q = s.stones[i];
@@ -12,14 +12,14 @@ Order::Order(const Scene& s) {
     else if (q.mat == M_FLAME) z[nz + 1].push_back(i);
     else (q.t <= 0 ? old : z)[q.zone].push_back(i);
   }
-  std::vector<uint8_t> group;
-  for (size_t k = 0; k < nz; k++) group.push_back(s.group[k]);
-  for (size_t k = 0, at = nz; k < nz; k++)
+  std::vector<uint8_t> group = s.group;
+  group.resize(nz + 2);
+  for (size_t k = 0; k < nz; k++)
     if (old[k].size()) {
-      z.insert(z.begin() + at++, std::move(old[k]));
+      z.push_back(std::move(old[k]));
       group.push_back(s.group[k]);
     }
-  const size_t all = z.size(), glass = all - 2, flame = all - 1;
+  const size_t all = z.size(), glass = nz, flame = nz + 1;
   auto* zp = z.data();
   const Stone* st = s.stones.data();
   dispatch_apply(all, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t k) {
@@ -34,8 +34,8 @@ Order::Order(const Scene& s) {
     Zone q;
     q.s0 = (uint32_t)ord.size();
     q.n = (uint32_t)z[k].size();
-    q.group = k < glass ? group[k] : 0;
-    q.old = k >= nz && k < glass;
+    q.group = group[k];
+    q.old = k > flame;
     uint32_t first = n;
     for (uint32_t i : z[k]) {
       ord.push_back(i);
@@ -90,6 +90,41 @@ Order::Order(const Scene& s) {
   }
 }
 
+// copy: puts the part of the stone at one place from the old row into the new one
+template <class T, class F>
+static void turn(Row<T>& row, size_t places, const F& copy) {
+  Row<T> next(row.size());
+  T* to = next.data();
+  const T* from = row.data();
+  const F* f = &copy;
+  dispatch_apply(64, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t j) {
+    for (size_t i = places * j / 64; i < places * (j + 1) / 64; i++) (*f)(to, from, i);
+  });
+  row.swap(next);
+}
+void arrange(Scene& s, const Order& o) {
+  const size_t n = o.ord.size();
+  auto stone = [&](size_t i) -> Stone& { return s.stones[o.ord[i]]; };
+  std::vector<uint32_t> at(n + 1);  // first corner at each place
+  for (size_t i = 0; i < n; i++) at[i + 1] = at[i] + stone(i).vn;
+  turn(s.pos, n, [&](PF3* to, const PF3* from, size_t i) {
+    const Stone& q = stone(i);
+    memcpy(to + at[i], from + q.v0, q.vn * sizeof(PF3));
+  });
+  turn(s.prim, n, [&](Prim* to, const Prim* from, size_t i) {
+    const Stone& q = stone(i);
+    memcpy(to + o.tri[i], from + q.i0 / 3, q.in / 3 * sizeof(Prim));
+  });
+  turn(s.idx, n, [&](uint32_t* to, const uint32_t* from, size_t i) {
+    const Stone& q = stone(i);
+    for (uint32_t k = 0; k < q.in; k++) to[o.tri[i] * 3 + k] = from[q.i0 + k] - q.v0 + at[i];
+  });
+  for (size_t i = 0; i < n; i++) {
+    stone(i).i0 = o.tri[i] * 3;
+    stone(i).v0 = at[i];
+  }
+}
+
 static inline float easeIn(float x) {
   x = clampf(x, 0, 1);
   return x * x;
@@ -102,7 +137,7 @@ simd_float4x4 inFlight(const Stone& q, float u) {
     m.columns[3].y = -.7f * (1 - smooth(0, 1, u)) - (u <= 0 ? 3 : 0);
     return m;
   }
-  uint32_t h = hash32(q.v0 * 2654435761u + 5);
+  uint32_t h = hash32(q.seed * 2654435761u + 5);
   auto R = [&] {
     h = hash32(h + 0x9e3779b9u);
     return (h >> 8) / 16777216.0f;
@@ -141,7 +176,8 @@ void standAt(const Scene& s, const Order& o, float T, float F, float T0, float F
   out.movers.clear();
   out.steady.clear();
   std::vector<Mover> late;
-  for (size_t z = 0; z + 2 < o.zones.size(); z++) {
+  for (size_t z = 0; z < o.zones.size(); z++) {
+    if (z == o.glass() || z == o.flames()) continue;
     const Order::Zone& q = o.zones[z];
     auto b = o.t.begin() + q.s0, e = b + q.n;
     if (q.group == 5) {
@@ -196,7 +232,7 @@ static simd_float4x4 hung(const Stone& q, const Open& a, float gone) {
   const f3 c = q.mid();
   const float d = above(a, c);
   if (d <= 0) return matrix_identity_float4x4;
-  uint32_t h = hash32(q.v0 * 2654435761u + 5);
+  uint32_t h = hash32(q.seed * 2654435761u + 5);
   auto R = [&] {
     h = hash32(h + 0x9e3779b9u);
     return (h >> 8) / 16777216.0f;

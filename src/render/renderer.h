@@ -40,7 +40,8 @@ struct Quality {
 class Renderer {
  public:
   Renderer(id<MTLDevice> d, NSString* libPath, bool fineSky = false);
-  void setScene(const Scene& s);
+  // Puts the triangles of the scene into the order of the work and reads them there: the scene must live longer
+  void setScene(Scene& s);
   void setGlass(int w, int h, int slices, const std::vector<std::vector<uint8_t>>& rgba);
   std::unique_ptr<Order> order;
   Stand stand;  // set before encode()
@@ -81,6 +82,8 @@ class Renderer {
   std::unique_ptr<Dust> dust;
   bool dusty = false;
   bool wholeSky = false;  // offline: draw the full sky for every frame
+  // The share of the sky and of the light between the walls that each picture renews. Less than 1 on small chips
+  float fresh = 1;
   float exposure = 1, exposureBias = 0;
   bool autoExposure = true, holdBalance = false;
   float adapt = 0.08f;
@@ -112,15 +115,13 @@ class Renderer {
   int width() const { return ow; }
   int height() const { return oh; }
   size_t triangles = 0, moving = 0;
-  // all triangles, in the order of the work
-  struct Mesh {
-    const PF3* pos;
-    const uint32_t* idx;
-    const Prim* prim;
-  };
-  Mesh mesh() const { return {(const PF3*)posB.contents, (const uint32_t*)idxB.contents, (const Prim*)primB.contents}; }
   void bench();
-  void prepare();  // builds the finished church ahead of time
+  // roomy: the ray structures of the finished church stay in memory, 2.6 GB. Without them a jump out of a film into the
+  // finished church takes a moment longer
+  bool roomy;
+  void prepare();  // builds what will be needed, ahead of time
+  // After prepare(): the triangles of the land and the town leave the memory, 1.5 GB. Only their structures stay
+  void shedLand();
   // the answers come one or two pictures later
   void feel(id<MTLCommandBuffer> cb, const std::vector<Feeler>& q);
   std::vector<Feeler> felt() {
@@ -143,7 +144,8 @@ class Renderer {
   // milliseconds for each pass of the last profiled frame
   bool profile = false;
   std::vector<std::pair<std::string, double>> passes;
-  std::atomic<float> pathTime{4};  // the milliseconds in it that depend on the inner size
+  std::atomic<float> pathTime{4};   // the milliseconds in it that depend on the inner size
+  std::atomic<float> renewTime{0};  // and those that depend on fresh, in the mean
   // 0: behind a cloud
   f3 sunDirection(const Weather& w) const;
   float sunSeen() const { return lit.shadeNow; }
@@ -151,10 +153,13 @@ class Renderer {
  private:
   id<MTLTexture> tex(MTLPixelFormat f, int w, int h, MTLTextureUsage extra = 0, int mips = 1);
   id<MTLAccelerationStructure> build(id<MTLCommandBuffer> cb, MTLAccelerationStructureDescriptor* d);
-  MTLAccelerationStructureTriangleGeometryDescriptor* triangles3(uint32_t first, uint32_t count);
+  struct Mesh {
+    id<MTLBuffer> pos, idx, prim;
+  };
+  MTLAccelerationStructureTriangleGeometryDescriptor* triangles3(const Mesh& from, uint32_t first, uint32_t count);
   void placeAll(id<MTLCommandBuffer> cb, NSArray<id<MTLAccelerationStructure>>* a, const std::vector<int>& mask,
                 const std::vector<uint>& ids);
-  void raise(id<MTLCommandBuffer> cb);  // the ray structure for the present state of the work
+  void raise(id<MTLCommandBuffer> cb, bool cut);  // the ray structure for the present state of the work
   id<MTLAccelerationStructure> compact(MTLAccelerationStructureDescriptor* d);
   // Everything that belongs to one state of the light: the sky, what each window and candle gives to each part of the
   // building, and the light stored on its surfaces
@@ -164,6 +169,7 @@ class Renderer {
     Weather drawn;
     int parts = 8;
     uint32_t turn = 0;
+    float due = 0;
     bool skyReady = false, gridReady = false, clear = true;
     float out = 0, in = 0, shadeNow = 1, shadeAt = 0;
   };
@@ -212,8 +218,13 @@ class Renderer {
   id<MTLBuffer> feelB[3];
   std::vector<Feeler> found;
   std::mutex foundM;
-  void finishAll();
-  void moveAll(id<MTLCommandBuffer> cb, NSMutableArray* a, std::vector<int>& mask, std::vector<uint>& ids);
+  void settle();
+  void nothingMoves();
+  uint32_t full(size_t zone) const {  // the number of its parts when the church is finished
+    const Order::Zone& q = order->zones[zone];
+    return q.group > 4 ? 0 : (uint32_t)q.cut.size() - 1;
+  }
+  void moveAll(id<MTLCommandBuffer> cb, NSMutableArray* a, std::vector<int>& mask, std::vector<uint>& ids, bool cut);
   void drawRipples(id<MTLCommandBuffer> cb, float scale);
   id<MTLBuffer> hopB;
   f3 hopSrc = v3(1e9f, 0, 0);
@@ -227,7 +238,10 @@ class Renderer {
   id<MTLLibrary> lib;
   const int SKW, SKH, skySteps;
   NSMutableDictionary<NSString*, id<MTLComputePipelineState>>* psos;
-  id<MTLBuffer> posB, idxB, primB, winB, candleB, instB, dynB, chipB;
+  Scene* scene = nullptr;
+  Mesh works;  // the triangles of all stones that are laid
+  Mesh share(size_t corners, size_t tris);
+  id<MTLBuffer> winB, candleB, instB, dynB, chipB;
   id<MTLTexture> fogT[2], fogSumT, litT, tileT;
   id<MTLAccelerationStructure> tlas;
   struct Group {
@@ -242,9 +256,10 @@ class Renderer {
   id<MTLBuffer> tlasScratch, moveScratch, movePos, movePrim, dynRing[3], instRing[3];
   size_t moveCap = 0;
   bool showsAll = false;
+  // What stands of each zone. key: zone, first run, number of runs
   std::map<uint64_t, id<MTLAccelerationStructure>> parts;
-  NSMutableArray<id<MTLAccelerationStructure>>* whole;
-  std::vector<int> wholeMask, wholeKey;
+  static uint64_t key(size_t zone, uint32_t from, uint32_t runs) { return (uint64_t)zone << 32 | from << 16 | runs; }
+  NSMutableArray<id<MTLAccelerationStructure>>* land;  // what stood there before the work
   std::vector<Candle> candles;
   std::vector<float> winT;
   std::vector<f3> winAt;

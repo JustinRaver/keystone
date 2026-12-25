@@ -5,6 +5,13 @@
 <title>Keystone cathedral</title>
 <meta name="claude:search" content="Showcase page of Keystone, a Gothic cathedral that is laid stone by stone in code. Plays a three-minute film with music, and lets a visitor build the church with a slider, move the sun through one day, compare stone and weight, watch the fall without flying buttresses, and play an organ in the calculated echo. Dark winter dusk look with stained glass. Also: 3D graphics demo, ray tracing, structural simulation, room acoustics.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="227,847 stones, laid one by one in code. Play the film, build the church, move the sun, take the buttresses away and play the organ.">
+<meta property="og:title" content="Keystone: a Gothic cathedral, laid stone by stone in code">
+<meta property="og:description" content="227,847 stones, laid one by one in code. Play the film, build the church, move the sun, take the buttresses away and play the organ.">
+<meta property="og:image" content="https://justinraver.github.io/keystone/pictures/title.jpg">
+<meta property="og:url" content="https://justinraver.github.io/keystone/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="pictures/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Grenze:wght@500;600&display=swap">
@@ -112,7 +119,7 @@ dialog::backdrop{background:#000d}
 .app figcaption{padding-top:10px;color:var(--mist);max-width:58ch}
 .app b{color:var(--snow)}
 .open{padding:22px var(--gut) 0;max-width:none}
-.open code{font:500 16px/1.5 ui-monospace,Menlo,monospace;color:var(--stone);overflow-wrap:anywhere}
+.open a{color:var(--stone)}
 .true ul{margin:0;padding:0;list-style:none}
 
 .true{background:var(--stone);color:var(--dusk);margin-top:clamp(52px,7vw,104px);padding-bottom:clamp(48px,6vw,88px)}
@@ -228,10 +235,10 @@ dialog::backdrop{background:#000d}
 <section>
   <div class="head">
     <h2>In the app the church is live</h2>
-    <p>These pictures are fixed. The Mac app calculates each picture while you walk: about 65 pictures each second on an M5 Max, and about 60 during the fall.</p>
+    <p>These pictures are fixed. The Mac app calculates each picture while you walk: about 60 pictures each second on an M5 Max.</p>
   </div>
   <div class="app" id="app"></div>
-  <p class="open">Walk with W A S D, or fly. To open the app on the Mac where it was made: <code>open ~/Developer/keystone/build/Keystone.app</code></p>
+  <p class="open">Walk with W A S D, or fly. The app needs an M3 chip or later, 16 GB of memory and macOS 26. <a href="https://github.com/JustinRaver/keystone#get-the-app" target="_blank" rel="noopener">Get the app and its source on GitHub</a></p>
 </section>
 
 <section class="true">

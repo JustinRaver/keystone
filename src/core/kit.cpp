@@ -713,6 +713,7 @@ void Scene::add(Builder& b) {
   for (Stone s : b.stones) {
     s.i0 += ib;
     s.v0 += vb;
+    s.seed = s.v0;
     stones.push_back(s);
   }
   for (Window w : b.windows) {

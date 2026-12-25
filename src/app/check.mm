@@ -21,6 +21,13 @@ static void geometry(const Scene& s) {
   for (const auto& p : s.pos)
     if (!std::isfinite(p.x + p.y + p.z)) bad++;
   say("every corner of every stone has a place", bad == 0, "%.0f without", bad);
+  size_t own = 0, strange = 0;
+  for (const Stone& q : s.stones) {
+    own += q.vn;
+    for (uint32_t k = q.i0; k < q.i0 + q.in; k++) strange += s.idx[k] < q.v0 || s.idx[k] >= q.v0 + q.vn;
+  }
+  say("each corner belongs to one stone, and no stone uses the corners of another", own == s.pos.size() && !strange,
+      "%.0f do", strange);
   for (const Stone& q : s.stones) {
     int g = s.group[q.zone];
     if (g == 0 || g == 2 || g == 3) {
@@ -89,12 +96,12 @@ static void laying(const Scene& s, const Order& o) {
       was = v;
       runs++;
     }
-    for (size_t z = 0; z + 2 < o.zones.size(); z++)
+    for (size_t z = 0; z < o.zones.size(); z++)
       for (uint32_t k = 0; k < o.zones[z].cut[S.parts[z]]; k++) drawn[o.zones[z].s0 + k]++;
     for (const Mover& m : S.movers) drawn[m.place]++;
-    for (size_t z = 0; z + 2 < o.zones.size(); z++) {
+    for (size_t z = 0; z < o.zones.size(); z++) {
       const Order::Zone& q = o.zones[z];
-      if (q.group != 5)
+      if (q.group != 5 && z != o.glass() && z != o.flames())
         for (uint32_t k = q.s0; k < q.s0 + q.n; k++) {
           if (drawn[k] > 1) twice++;
           if (drawn[k] != (o.t[k] < T + F)) lost++;

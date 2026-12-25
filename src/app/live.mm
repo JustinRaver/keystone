@@ -19,11 +19,17 @@ const std::vector<Place>& places() {
       {"South street", v3(-11.5f, 1.8f, 62), v3(-14, 20, 8), 66, 13.6f, 125}};
   return P;
 }
-// the size of the window divided by the size of the traced picture
-static const float INNER[] = {1, 1.25f, 1.5f, 1.8f, 2.2f, 2.6f, 3};
-static const int STEPS = sizeof INNER / sizeof *INNER;
+// What a picture leaves out to hold the pace. inner: pixels of the window for each traced point, in both directions.
+// shown: the same for each pixel of the picture, because the noise filter makes it at most three times finer. fresh:
+// the share of the sky and of the light between the walls that it renews. The steps from SMALL on are for small chips
+struct Step {
+  float inner, shown, fresh;
+};
+static const Step STEP[] = {{1, 1, 1},    {1.25f, 1, 1}, {1.5f, 1, 1},        {1.8f, 1, 1},      {2.2f, 1, 1},
+                            {2.6f, 1, 1}, {3, 1, 1},     {3.75f, 1.25f, .5f}, {4.5f, 1.5f, .25f}};
+static const int STEPS = sizeof STEP / sizeof *STEP, SMALL = 7;
 // even and rounded up: the noise filter does not exist for a factor above 3, nor below 1
-static int traced(int size, int step) { return std::min(size, ((int)ceilf(size / INNER[step] - 1e-3f) + 1) & ~1); }
+static int even(float size) { return ((int)ceilf(size - 1e-3f) + 1) & ~1; }
 
 Live::Live(CAMetalLayer* l, Speaker* s, NSString* f) : layer(l), sound(s), files(f) {}
 Live::~Live() {
@@ -51,6 +57,10 @@ void Live::load() {
   loading = "Laying them in order";
   loaded = .30f;
   R.reset(new Renderer(layer.device, [files stringByAppendingPathComponent:@"keystone.metallib"]));
+  NSArray<NSString*>* args = NSProcessInfo.processInfo.arguments;
+  if ([args containsObject:@"--small"]) R->roomy = false;
+  if (const NSUInteger i = [args indexOfObject:@"--slow"]; i != NSNotFound && i + 1 < args.count)
+    slow = std::max(1, args[i + 1].intValue);
   R->setScene(scene);
   if (quit) return;
   loading = "Painting the windows";
@@ -62,6 +72,7 @@ void Live::load() {
   loading = "Raising the church";
   loaded = .75f;
   R->prepare();
+  R->shedLand();
   if (quit) return;
   for (auto& q : scene.stones) {
     int g = scene.group[q.zone];
@@ -89,11 +100,7 @@ void Live::load() {
         h->part(Hall::STONES, readMono(name("stones.m4a")));
         fall = std::move(f);
         fallReady = true;
-      }
-      // from here the renderer has the only copy, 3 GB
-      scene.pos = decltype(scene.pos)();
-      scene.idx = decltype(scene.idx)();
-      scene.prim = decltype(scene.prim)();
+      } else NSLog(@"fall.rec is missing, or it belongs to another plan of the church");
     }
   });
 }
@@ -192,19 +199,27 @@ Moment Live::moment(const World& w, float inside) const {
 
 // ---------------------------------------------------------------- the stone under the pointer
 uint32_t Live::stoneAt(f3 p, float T) const {
-  uint32_t best = ~0u;
-  float least = .03f;
+  // of the land and the town only the boxes are left: there the smallest box counts
+  uint32_t best = ~0u, away = ~0u;
+  float least = .03f, small = 1e30f;
   const f3 e = v3(.02f, .02f, .02f);
   const Order& o = *R->order;
-  const auto G = R->mesh();
   for (uint32_t i = 0; i < o.ord.size(); i++) {
     const Stone& q = scene.stones[o.ord[i]];
     if (simd_any(p < q.lo - e) || simd_any(p > q.hi + e) || (T < 1.5f && (q.t > T || q.t2 < T)) ||
         (T > 1.5f && scene.group[q.zone] >= 5))
       continue;
+    if (i >= o.end()) {
+      const f3 s = q.hi - q.lo;
+      if (s.x * s.y * s.z < small) {
+        small = s.x * s.y * s.z;
+        away = i;
+      }
+      continue;
+    }
     for (uint32_t k = o.tri[i]; k < o.tri[i + 1]; k++) {
       auto at = [&](uint32_t j) {
-        const auto& v = G.pos[G.idx[k * 3 + j]];
+        const auto& v = scene.pos[scene.idx[k * 3 + j]];
         return v3(v.x, v.y, v.z);
       };
       f3 a = at(0), b = at(1), c = at(2), n = simd_cross(b - a, c - a);
@@ -221,7 +236,7 @@ uint32_t Live::stoneAt(f3 p, float T) const {
       }
     }
   }
-  return best;
+  return best == ~0u ? away : best;
 }
 static std::string count(double n) {
   NSNumberFormatter* f = [NSNumberFormatter new];
@@ -237,7 +252,6 @@ void Live::describe(uint32_t i, f3 p) {
   tag = Tag();
   if (i == ~0u) return;
   const Order& o = *R->order;
-  const auto G = R->mesh();
   const Stone& q = scene.stones[o.ord[i]];
   int g = scene.group[q.zone];
   tag.on = true;
@@ -270,11 +284,11 @@ void Live::describe(uint32_t i, f3 p) {
   f3 c = q.mid();
   for (uint32_t k = o.tri[i]; k < o.tri[i + 1]; k++) {
     auto at = [&](uint32_t j) {
-      const auto& v = G.pos[G.idx[k * 3 + j]];
+      const auto& v = scene.pos[scene.idx[k * 3 + j]];
       return v3(v.x, v.y, v.z) - c;
     };
     f3 a = at(0), b = at(1), d = at(2), n = simd_cross(b - a, d - a);
-    const Prim& P = G.prim[k];
+    const Prim& P = scene.prim[k];
     float s = simd_dot(n, octDecode(P.n[0]) + octDecode(P.n[1]) + octDecode(P.n[2])) < 0 ? -1 : 1;
     vol += s * simd_dot(a, n) / 6;
   }
@@ -406,13 +420,10 @@ void Live::frame() {
     if (W > 0 && (outW == 0 || ((W != outW || H != outH) && CACurrentMediaTime() - when > .15))) {
       outW = W;
       outH = H;
-      layer.drawableSize = CGSizeMake(W, H);
       dispatch_semaphore_wait(flight, DISPATCH_TIME_FOREVER);
       dispatch_semaphore_signal(flight);
-      while (step < STEPS - 1 && W / INNER[step] * (H / INNER[step]) > 640e3f) step++;
-      R->hold(24, true);
-      R->resize(traced(W, step), traced(H, step), W, H, true);
-      cut = true;
+      while (step < SMALL - 1 && W / STEP[step].inner * (H / STEP[step].inner) > 640e3f) step++;
+      resize();
       arrived();
     }
   }
@@ -582,7 +593,14 @@ void Live::frame() {
   if (film && w.plays) foresee(*R, F, n);
   id<MTLCommandBuffer> cb = [R->queue commandBuffer];
   present(*R, scene, fallSet ? fall.get() : nullptr, cb, n, cut ? n : last, true);
-  R->profile = ++pictures % 16 == 0;
+  R->profile = ++pictures % 17 == 0;  // not 16: the sky may come with every second or fourth picture only
+  for (int i = 1; i < slow; i++) {
+    R->encode(cb, n.view, n.weather, Quality(), (float)clock, cut);
+    cut = false;
+    [cb commit];
+    [cb waitUntilCompleted];
+    cb = [R->queue commandBuffer];
+  }
   R->encode(cb, n.view, n.weather, Quality(), (float)clock, cut);
   cut = false;
   last = n;
@@ -625,7 +643,7 @@ void Live::frame() {
   echo(cb);
   levels();
   id<CAMetalDrawable> d = [layer nextDrawable];
-  if (d && (int)d.texture.width == outW && (int)d.texture.height == outH) {
+  if (d && (int)d.texture.width == R->width() && (int)d.texture.height == R->height()) {
     id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
     [b copyFromTexture:R->outTex() toTexture:d.texture];
     [b endEncoding];
@@ -634,8 +652,9 @@ void Live::frame() {
   dispatch_semaphore_t sem = flight;
   auto* g = &gpu;
   auto* ended = &gpuEnd;
+  const int times = slow;
   [cb addCompletedHandler:^(id<MTLCommandBuffer> b) {
-    *g = (float)((b.GPUEndTime - std::max(b.GPUStartTime, ended->load())) * 1e3);
+    *g = (float)((b.GPUEndTime - std::max(b.GPUStartTime, ended->load())) * 1e3 * times);
     *ended = b.GPUEndTime;
     dispatch_semaphore_signal(sem);
   }];
@@ -644,6 +663,8 @@ void Live::frame() {
   if (std::lock_guard<std::mutex> g(m); peekInto) {
     [cb waitUntilCompleted];
     R->readPixels(*peekInto);
+    peekW = R->width();
+    peekH = R->height();
     peekInto = nullptr;
     peeked.notify_all();
   }
@@ -681,16 +702,18 @@ void Live::choose() {
     if (*n > 0) --*n;
   int to = step;
   auto would = [&](int k) {
-    float r = INNER[step] / INNER[k];
-    return gpuMean + .9f * R->pathTime * (r * r * (1 + 2 * coming) - 1);
+    const float r = STEP[step].inner / STEP[k].inner, f = STEP[k].fresh / STEP[step].fresh;
+    return gpuMean + slow * (.9f * R->pathTime * (r * r * (1 + 2 * coming) - 1) + R->renewTime * (f - 1));
   };
+  // 60 pictures a second; but the steps for small chips show, and they are only for those who would not see 36
+  auto most = [](int k) { return k + 1 < SMALL ? 17.5f : 27; };
   if (w.inner >= 0) {
     to = std::min(w.inner, STEPS - 1);
     w.inner = -1;
   } else if (seen > 16 && wait <= (gpuMean > 22 || coming > .5f ? 120 : 0)) {
-    while (to < STEPS - 1 && would(to) > 17.5f && would(to) - would(to + 1) > 1) to++;
+    while (to < STEPS - 1 && would(to) > most(to) && would(to) - would(to + 1) > 1) to++;
     if (to == step)
-      while (to > (barred ? finest : 0) && would(to - 1) < 14.5f) to--;
+      while (to > (barred ? finest : 0) && would(to - 1) < .83f * most(to - 1)) to--;
   }
   // the finer size was too slow after all: it must not come back again and again
   if (to == step) return;
@@ -703,8 +726,15 @@ void Live::choose() {
   step = to;
   wait = 150;
   still();
+  resize();
+}
+void Live::resize() {
+  const Step& s = STEP[step];
+  const int w = s.shown > 1 ? even(outW / s.shown) : outW, h = s.shown > 1 ? even(outH / s.shown) : outH;
+  layer.drawableSize = CGSizeMake(w, h);
+  R->fresh = s.fresh;
   R->hold(24, true);
-  R->resize(traced(outW, step), traced(outH, step), outW, outH, true);
+  R->resize(std::min(w, even(outW / s.inner)), std::min(h, even(outH / s.inner)), w, h, true);
   cut = true;
 }
 // until no picture is on its way
@@ -717,16 +747,17 @@ void Live::peek(std::vector<uint8_t>& bgra, int& W, int& H) {
   if (!R || !outW) return;
   peekInto = &bgra;
   peeked.wait(g, [&] { return !peekInto; });
-  W = outW;
-  H = outH;
+  W = peekW;
+  H = peekH;
 }
 void Live::tell(const Moment& n) {
   std::lock_guard<std::mutex> g(m);
   said.w = w;
   said.ready = true;
   said.gpu = gpuMean;
+  said.held = R->dev.currentAllocatedSize / 1e9f;
   said.fps += (1 / std::max(dt, .001f) - said.fps) * .05f;
-  said.inner = (int)(outH / INNER[step]);
+  said.inner = (int)(outH / STEP[step].inner);
   said.echo = t60;
   said.inside = inside > .5f;
   said.fall = fallSet;
@@ -748,6 +779,7 @@ void Live::tell(const Moment& n) {
 }
 bool Live::savePicture(const Moment& n, const std::string& path) {
   R->profile = false;
+  R->fresh = 1;
   R->resize(3840, 2160, 3840, 2160, false);
   Quality q;
   q.accum = true;

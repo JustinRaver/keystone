@@ -3,7 +3,7 @@
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Keystone</string>
 <key>CFBundleDisplayName</key><string>Keystone</string>
-<key>CFBundleIdentifier</key><string>local.keystone</string>
+<key>CFBundleIdentifier</key><string>io.github.justinraver.keystone</string>
 <key>CFBundleExecutable</key><string>Keystone</string>
 <key>CFBundleIconFile</key><string>Keystone</string>
 <key>CFBundlePackageType</key><string>APPL</string>

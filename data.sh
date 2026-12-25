@@ -1,9 +1,18 @@
 #!/bin/zsh
-# Calculates the large files of the app into build/data: the balance of the whole church (2 minutes), the fall (9 minutes), the music and its separate voices (1 minute), the icon.
-# A file that exists is kept; delete it to have it calculated again.
+# Makes the large files of the app in build/data, and puts them into build/Keystone.app.
+#   ./data.sh         calculates them: the balance of the whole church (2 minutes), the fall (9 minutes), the music and its separate voices (1 minute), the icon
+#   ./data.sh fetch   takes them from the released app
+# A file that exists is kept; delete it to have it made again.
 set -e
 cd "${0:A:h}"
+export DATA_FOLLOWS=1; ./build.sh
 mkdir -p build/data build/tmp
+if [[ $1 == fetch ]]; then
+  # from the release whose data fits this source: a new plan of the church needs new data
+  curl -fL --progress-bar https://github.com/JustinRaver/keystone/releases/download/v1.0/Keystone.app.zip -o build/tmp/app.zip
+  ditto -xk build/tmp/app.zip build/tmp
+  for f in build/tmp/Keystone.app/Contents/Resources/*.(rec|net|m4a|icns); do [[ -f build/data/${f:t} ]] || mv $f build/data/; done
+fi
 D=build/data
 T=build/tmp; whole() { mv $T/${1:t} $1; }   # a file gets its place only when it is complete
 [[ -f $D/church.net ]] || { ./build/weigh --whole 1 --rounds 600 --list 0 --network $T/church.net; whole $D/church.net; }
@@ -24,4 +33,5 @@ if [[ ! -f $D/Keystone.icns ]]; then  # the icon: the great rose at night, with 
   iconutil -c icns $I -o $T/Keystone.icns; whole $D/Keystone.icns
 fi
 rm -rf build/tmp
+./build.sh
 ls -la $D

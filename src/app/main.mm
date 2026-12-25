@@ -40,13 +40,25 @@
 - (void)applicationDidFinishLaunching:(NSNotification*)n {
   [self menus];
   id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-  if (!dev || !dev.supportsRaytracing || ![MTLFXTemporalDenoisedScalerDescriptor supportsDevice:dev]) {
+  if (![dev supportsFamily:MTLGPUFamilyApple9] || ![MTLFXTemporalDenoisedScalerDescriptor supportsDevice:dev]) {
     NSAlert* a = [NSAlert new];
     a.messageText = @"Keystone cannot run on this Mac";
     a.informativeText = @"It needs an Apple chip with ray tracing in hardware: M3 or newer.";
     [a runModal];
     [NSApp terminate:nil];
     return;
+  }
+  if (const double gb = NSProcessInfo.processInfo.physicalMemory / 1073741824.; gb < 15.5) {
+    NSAlert* a = [NSAlert new];
+    a.messageText = @"Keystone needs 16 GB of memory";
+    a.informativeText =
+        [NSString stringWithFormat:@"This Mac has %.0f GB. The church may start very slowly here, or not at all.", gb];
+    [a addButtonWithTitle:@"Quit"];
+    [a addButtonWithTitle:@"Open Anyway"];
+    if ([a runModal] == NSAlertFirstButtonReturn) {
+      [NSApp terminate:nil];
+      return;
+    }
   }
   CAMetalLayer* l = [CAMetalLayer layer];
   l.device = dev;

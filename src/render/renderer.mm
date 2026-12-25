@@ -15,7 +15,11 @@ static const int SOON_W = 240, SOON_H = 135;  // the small picture of the next s
 static float eyeFor(float light) { return 0.20f / powf(std::max(light, 1e-5f), 0.86f); }  // how wide the eye opens
 
 Renderer::Renderer(id<MTLDevice> d, NSString* libPath, bool fine)
-    : dev(d), SKW(fine ? 4096 : 2560), SKH(fine ? 1536 : 960), skySteps(fine ? 96 : 40) {
+    : dev(d),
+      roomy(d.recommendedMaxWorkingSetSize > 16e9),
+      SKW(fine ? 4096 : 2560),
+      SKH(fine ? 1536 : 960),
+      skySteps(fine ? 96 : 40) {
   queue = [d newCommandQueueWithMaxCommandBufferCount:16];
   NSError* e = nil;
   lib = [d newLibraryWithURL:[NSURL fileURLWithPath:libPath] error:&e];
@@ -141,36 +145,47 @@ id<MTLAccelerationStructure> Renderer::build(id<MTLCommandBuffer> cb, MTLAcceler
 }
 id<MTLAccelerationStructure> Renderer::compact(MTLAccelerationStructureDescriptor* d) {
   // a finished structure in half the memory
-  id<MTLCommandBuffer> cb = [queue commandBuffer];
-  id<MTLAccelerationStructure> a = build(cb, d);
-  id<MTLBuffer> size = [dev newBufferWithLength:8 options:MTLResourceStorageModeShared];
-  id<MTLAccelerationStructureCommandEncoder> e = [cb accelerationStructureCommandEncoder];
-  [e writeCompactedAccelerationStructureSize:a toBuffer:size offset:0 sizeDataType:MTLDataTypeULong];
-  [e endEncoding];
-  [cb commit];
-  [cb waitUntilCompleted];
-  if (cb.error) NSLog(@"Building the ray structure failed: %@", cb.error);
-  id<MTLAccelerationStructure> c = [dev newAccelerationStructureWithSize:*(uint64_t*)size.contents];
-  cb = [queue commandBuffer];
-  e = [cb accelerationStructureCommandEncoder];
-  [e copyAndCompactAccelerationStructure:a toAccelerationStructure:c];
-  [e endEncoding];
-  [cb commit];
-  [cb waitUntilCompleted];
+  id<MTLAccelerationStructure> c;
+  @autoreleasepool {
+    id<MTLCommandBuffer> cb = [queue commandBuffer];
+    id<MTLAccelerationStructure> a = build(cb, d);
+    id<MTLBuffer> size = [dev newBufferWithLength:8 options:MTLResourceStorageModeShared];
+    id<MTLAccelerationStructureCommandEncoder> e = [cb accelerationStructureCommandEncoder];
+    [e writeCompactedAccelerationStructureSize:a toBuffer:size offset:0 sizeDataType:MTLDataTypeULong];
+    [e endEncoding];
+    [cb commit];
+    [cb waitUntilCompleted];
+    if (cb.error) NSLog(@"Building the ray structure failed: %@", cb.error);
+    c = [dev newAccelerationStructureWithSize:*(uint64_t*)size.contents];
+    cb = [queue commandBuffer];
+    e = [cb accelerationStructureCommandEncoder];
+    [e copyAndCompactAccelerationStructure:a toAccelerationStructure:c];
+    [e endEncoding];
+    [cb commit];
+    [cb waitUntilCompleted];
+  }
   return c;
 }
-MTLAccelerationStructureTriangleGeometryDescriptor* Renderer::triangles3(uint32_t first, uint32_t count) {
+// a structure for fast rays
+static MTLPrimitiveAccelerationStructureDescriptor* solid(NSArray* geometry) {
+  MTLPrimitiveAccelerationStructureDescriptor* p = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+  p.geometryDescriptors = geometry;
+  p.usage = MTLAccelerationStructureUsagePreferFastIntersection;
+  return p;
+}
+MTLAccelerationStructureTriangleGeometryDescriptor* Renderer::triangles3(const Mesh& from, uint32_t first,
+                                                                         uint32_t count) {
   MTLAccelerationStructureTriangleGeometryDescriptor* d =
       [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
-  d.vertexBuffer = posB;
+  d.vertexBuffer = from.pos;
   d.vertexStride = 12;
   d.vertexFormat = MTLAttributeFormatFloat3;
-  d.indexBuffer = idxB;
+  d.indexBuffer = from.idx;
   d.indexBufferOffset = first * 12ull;
   d.indexType = MTLIndexTypeUInt32;
   d.triangleCount = count;
   d.opaque = YES;
-  d.primitiveDataBuffer = primB;
+  d.primitiveDataBuffer = from.prim;
   d.primitiveDataBufferOffset = first * 16ull;
   d.primitiveDataStride = 16;
   d.primitiveDataElementSize = 16;
@@ -210,37 +225,26 @@ void Renderer::placeAll(id<MTLCommandBuffer> cb, NSArray<id<MTLAccelerationStruc
   [e endEncoding];
   blas = [a mutableCopy];
 }
-void Renderer::finishAll() {
-  // one structure for each part of the finished church. Boxes are stored relative to their structure, so the wide land
-  // must not share one with the building
-  if (whole) return;
+void Renderer::settle() {
+  // The land and the town never move: after this the GPU needs their structures only. Boxes are stored relative to
+  // their structure, so the wide land must not share one with the building
+  if (land) return;
+  land = [NSMutableArray new];
+  const Mesh all = share(scene->pos.size(), triangles);
   const Order& o = *order;
-  whole = [NSMutableArray new];
-  wholeMask.clear();
-  wholeKey.clear();
-  std::vector<NSMutableArray*> g(8 + o.zones.size());
-  std::vector<int> mask(g.size(), MASK_SOLID);
-  for (size_t z = 0; z < o.zones.size(); z++) {
-    const Order::Zone& q = o.zones[z];
-    if (!q.n || q.group == 5 || q.group == 6) continue;
-    int k = z == o.glass() ? 6 : z == o.flames() ? 7 : q.group == 1 ? 8 + (int)z : q.group;
-    if (!g[k]) g[k] = [NSMutableArray new];
-    mask[k] = k == 6 ? MASK_GLASS : k == 7 ? MASK_FLAME : MASK_SOLID;
-    uint32_t f = o.tri[q.s0];
-    [g[k] addObject:triangles3(f, o.tri[q.s0 + q.n] - f)];
-  }
-  for (size_t k = 0; k < g.size(); k++)
-    if (g[k]) {
-      MTLPrimitiveAccelerationStructureDescriptor* p = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
-      p.geometryDescriptors = g[k];
-      p.usage = MTLAccelerationStructureUsagePreferFastIntersection;
-      [whole addObject:compact(p)];
-      wholeMask.push_back(mask[k]);
-      wholeKey.push_back((int)k);
-    }
+  for (const Order::Zone& q : o.zones)
+    if (q.old) [land addObject:compact(solid(@[ triangles3(all, o.tri[q.s0], o.tri[q.s0 + q.n] - o.tri[q.s0]) ]))];
 }
 void Renderer::prepare() {
-  finishAll();
+  settle();
+  const Order& o = *order;
+  for (size_t z = 0; roomy && z < o.zones.size(); z++) {
+    const Order::Zone& q = o.zones[z];
+    const uint32_t n = o.tri[q.s0 + q.n] - o.tri[q.s0];
+    if (q.old || !n || !full(z)) continue;
+    auto& a = parts[key(z, 0, full(z))];
+    if (!a) a = compact(solid(@[ triangles3(works, o.tri[q.s0], n) ]));
+  }
   soon.light = makeLight();
   if (near) [queue removeResidencySet:near];
   NSError* e = nil;
@@ -249,7 +253,8 @@ void Renderer::prepare() {
     NSLog(@"The church cannot stay in memory: %@", e);
     return;
   }
-  for (id<MTLAccelerationStructure> a in whole) [near addAllocation:a];
+  for (id<MTLAccelerationStructure> a in land) [near addAllocation:a];
+  for (auto& p : parts) [near addAllocation:p.second];
   for (id<MTLAllocation> a : {(id<MTLAllocation>)soon.light.sky, (id<MTLAllocation>)soon.light.cdf,
                               (id<MTLAllocation>)soon.light.vis, (id<MTLAllocation>)soon.light.cache})
     [near addAllocation:a];
@@ -266,10 +271,20 @@ void Renderer::setPart(const std::vector<uint8_t>& in, const std::vector<uint32_
   pane.clear();
   for (uint32_t w : windows) pane.push_back({w, nil, true});
 }
-void Renderer::moveAll(id<MTLCommandBuffer> cb, NSMutableArray* A, std::vector<int>& mask, std::vector<uint>& ids) {
+void Renderer::nothingMoves() {
+  movePos = movePrim = moveScratch = nil;
+  moveCap = 0;
+  for (auto& d : dynRing) d = nil;
+  group.clear();
+  lastMovers.clear();
+}
+void Renderer::moveAll(id<MTLCommandBuffer> cb, NSMutableArray* A, std::vector<int>& mask, std::vector<uint>& ids,
+                       bool cut) {
   const Order& o = *order;
   size_t m = stand.movers.size();
   uint32_t n = 0;
+  // the title needs a hundred times as much memory as the work
+  auto fits = [&](size_t has, size_t need) { return has >= need && !(cut && has > 8 * need); };
   if (m) {
     __strong id<MTLBuffer>& db = dynRing[frameNo % 3];
     if (db.length < m * sizeof(GpuDyn))
@@ -284,7 +299,7 @@ void Renderer::moveAll(id<MTLCommandBuffer> cb, NSMutableArray* A, std::vector<i
     }
     GpuDyn* D = (GpuDyn*)db.contents;
     const Mover* M = stand.movers.data();
-    const Prim* P = (const Prim*)primB.contents;
+    const Prim* P = scene->prim.data();
     const uint32_t* tri = o.tri.data();
     for (size_t i = 0; i < m; i++) {
       const uint32_t c = tri[M[i].place + 1] - tri[M[i].place];
@@ -300,7 +315,7 @@ void Renderer::moveAll(id<MTLCommandBuffer> cb, NSMutableArray* A, std::vector<i
         D[i].seed = P[D[i].first].meta >> 8;
       }
     });
-    if (moveCap < n) {
+    if (!fits(moveCap, n)) {
       moveCap = n * 5 / 4;
       movePos = [dev newBufferWithLength:moveCap * 36 options:MTLResourceStorageModePrivate];
       movePrim = [dev newBufferWithLength:moveCap * 16 options:MTLResourceStorageModePrivate];
@@ -377,7 +392,7 @@ void Renderer::moveAll(id<MTLCommandBuffer> cb, NSMutableArray* A, std::vector<i
     }
     group.swap(keep);
     lastMovers = stand.movers;
-    if (moveScratch.length < need)
+    if (need && !fits(moveScratch.length, need))
       moveScratch = [dev newBufferWithLength:need * 5 / 4 options:MTLResourceStorageModePrivate];
     if (any) {
       struct {
@@ -385,7 +400,7 @@ void Renderer::moveAll(id<MTLCommandBuffer> cb, NSMutableArray* A, std::vector<i
       } q = {(uint)m, n};
       id<MTLComputeCommandEncoder> c = pass(cb, nil, "stones");
       [c setBytes:&q length:8 atIndex:0];
-      id<MTLBuffer> B[] = {db, posB, idxB, primB, movePos, movePrim};
+      id<MTLBuffer> B[] = {db, works.pos, works.idx, works.prim, movePos, movePrim};
       for (int i = 0; i < 6; i++) [c setBuffer:B[i] offset:0 atIndex:1 + i];
       id<MTLComputePipelineState> p = pso(@"moveStones");
       [c setComputePipelineState:p];
@@ -413,9 +428,9 @@ void Renderer::moveAll(id<MTLCommandBuffer> cb, NSMutableArray* A, std::vector<i
   }
   moving = n;
 }
-void Renderer::raise(id<MTLCommandBuffer> cb) {
+void Renderer::raise(id<MTLCommandBuffer> cb, bool cut) {
   const Order& o = *order;
-  const bool part = stand.finished && partFree;
+  const bool part = stand.finished && partFree, all = stand.finished && !part;
   for (int i = 0; i < nWin; i++)
     ((GpuWindow*)winB.contents)[i].on = stand.finished || (stand.time >= winT[i] && above(stand.open, winAt[i]) < 0);
   for (int i = 0; i < nCandle; i++)
@@ -425,149 +440,128 @@ void Renderer::raise(id<MTLCommandBuffer> cb) {
             : candles[i].power * (stand.finished                        ? 1
                                   : above(stand.open, candles[i].p) < 0 ? smooth(0, .006f, stand.time - candles[i].t)
                                                                         : 0);
-  if (stand.finished && !part) {
-    if (showsAll) return;
-    finishAll();
-    placeAll(cb, whole, wholeMask, std::vector<uint>(wholeMask.size(), 0));
-    showsAll = true;
-    parts.clear();
-    moving = 0;
-    return;
+  if (all && showsAll) return;
+  showsAll = all;
+  settle();
+  // The standing part of a zone is a row of runs whose lengths are powers of two: each stone is built into few
+  // structures over the whole work, and a finished zone is one structure
+  struct Run {
+    uint64_t key;
+    uint32_t first, n;
+    int kind;
+  };
+  std::vector<Run> stands;
+  std::map<uint64_t, id<MTLAccelerationStructure>> keep;
+  size_t missing = 0;
+  for (size_t z = 0; z < o.zones.size(); z++) {
+    const Order::Zone& q = o.zones[z];
+    if (q.old || (part && (q.group < 1 || q.group > 3))) continue;  // these are in `rest`
+    const uint32_t c = stand.finished ? full(z) : stand.parts[z];
+    for (uint32_t runs = 64, from = 0; runs; runs >>= 1) {
+      if (!(c & runs)) continue;
+      const uint32_t f = o.tri[q.s0 + q.cut[from]], n = o.tri[q.s0 + q.cut[from + runs]] - f;
+      const uint64_t k = key(z, from, runs);
+      from += runs;
+      if (!n) continue;
+      if (auto was = parts.find(k); was != parts.end()) keep.insert(*was);
+      else missing += n;
+      stands.push_back({k, f, n, z == o.glass() ? MASK_GLASS : z == o.flames() ? MASK_FLAME : MASK_SOLID});
+    }
   }
-  showsAll = false;
-  NSMutableArray<id<MTLAccelerationStructure>>* A = [NSMutableArray new];
-  std::vector<int> mask;
-  std::vector<uint> ids;
-  if (part) {  // the church without the part, then the panes that are still whole, then the stones of the part
-    finishAll();
+  if (roomy)
+    for (auto& p : parts)
+      if ((p.first & 0xffffffff) == full(p.first >> 32)) keep.insert(p);
+  parts.swap(keep);
+  keep.clear();
+  if (all) stand.movers.clear(), stand.steady.clear();
+  // after a jump the memory of the old scene must go before that of the new one comes
+  if (stand.movers.empty() || missing > 4000000) nothingMoves();
+  if (missing > 4000000) [blas removeAllObjects];
+  NSMutableArray<id<MTLAccelerationStructure>>* A = [land mutableCopy];
+  std::vector<int> mask(land.count, MASK_SOLID);
+  std::vector<uint> ids(land.count, 0);
+  auto add = [&](id<MTLAccelerationStructure> a, int kind) {
+    [A addObject:a];
+    mask.push_back(kind);
+    ids.push_back(0);
+  };
+  for (const Run& r : stands) {
+    auto& a = parts[r.key];
+    if (!a) {
+      MTLPrimitiveAccelerationStructureDescriptor* p = solid(@[ triangles3(works, r.first, r.n) ]);
+      a = r.n > (cut && !roomy ? 20000 : 200000) ? compact(p) : build(cb, p);
+    }
+    add(a, r.kind);
+  }
+  if (part) {  // the church without the part, then the panes that are still whole
     if (!rest) {
       rest = [NSMutableArray new];
       restMask.clear();
-      std::vector<NSMutableArray*> g(8);
-      auto lies = [&](uint32_t k) { return inPart[k] != 0; };
+      const int KIND[] = {MASK_SOLID, MASK_GLASS, MASK_FLAME};
+      NSMutableArray* g[] = {[NSMutableArray new], [NSMutableArray new], [NSMutableArray new]};
       for (size_t z = 0; z < o.zones.size(); z++) {
         const Order::Zone& q = o.zones[z];
-        int k = z == o.glass() ? 6 : z == o.flames() ? 7 : q.group;
-        if (!q.n || (k != 0 && k != 4 && k != 6 && k != 7) || (k == 6 && q.group == 6 && z != o.glass())) continue;
+        if (q.old || (q.group != 0 && q.group != 4)) continue;
         for (uint32_t a = q.s0, e = q.s0 + q.n; a < e;) {
-          if (lies(a)) {
-            a++;
-            continue;
-          }
           uint32_t b = a;
-          while (b < e && !lies(b)) b++;
-          if (!g[k]) g[k] = [NSMutableArray new];
-          [g[k] addObject:triangles3(o.tri[a], o.tri[b] - o.tri[a])];
-          a = b;
+          while (b < e && !inPart[b]) b++;
+          if (b > a)
+            [g[z == o.glass()    ? 1
+               : z == o.flames() ? 2
+                                 : 0] addObject:triangles3(works, o.tri[a], o.tri[b] - o.tri[a])];
+          a = b + 1;
         }
       }
-      for (int k = 0; k < 8; k++)
-        if (g[k]) {
-          MTLPrimitiveAccelerationStructureDescriptor* p = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
-          p.geometryDescriptors = g[k];
-          p.usage = MTLAccelerationStructureUsagePreferFastIntersection;
-          [rest addObject:compact(p)];
-          restMask.push_back(k == 6 ? MASK_GLASS : k == 7 ? MASK_FLAME : MASK_SOLID);
+      for (int k = 0; k < 3; k++)
+        if (g[k].count) {
+          [rest addObject:compact(solid(g[k]))];
+          restMask.push_back(KIND[k]);
         }
       const Order::Zone& q = o.zones[o.glass()];
       size_t k = 0;
       for (uint32_t a = q.s0; a < q.s0 + q.n && k < pane.size(); a++)
-        if (inPart[a] == 3) {
-          MTLPrimitiveAccelerationStructureDescriptor* p = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
-          p.geometryDescriptors = @[ triangles3(o.tri[a], o.tri[a + 1] - o.tri[a]) ];
-          pane[k++].as = compact(p);
-        }
+        if (inPart[a] == 3) pane[k++].as = compact(solid(@[ triangles3(works, o.tri[a], o.tri[a + 1] - o.tri[a]) ]));
     }
-    for (size_t i = 0; i < wholeKey.size(); i++)
-      if (wholeKey[i] == 2 || wholeKey[i] == 3 || wholeKey[i] >= 8) {
-        [A addObject:whole[i]];
-        mask.push_back(wholeMask[i]);
-        ids.push_back(0);
-      }
-    for (size_t i = 0; i < restMask.size(); i++) {
-      [A addObject:rest[i]];
-      mask.push_back(restMask[i]);
-      ids.push_back(0);
-    }
+    for (size_t i = 0; i < restMask.size(); i++) add(rest[i], restMask[i]);
     for (Pane& p : pane) {
       ((GpuWindow*)winB.contents)[p.window].on = p.whole;
-      if (p.whole) {
-        [A addObject:p.as];
-        mask.push_back(MASK_GLASS);
-        ids.push_back(0);
-      }
+      if (p.whole) add(p.as, MASK_GLASS);
     }
-    moveAll(cb, A, mask, ids);
-    placeAll(cb, A, mask, ids);
-    stand.jump = false;
-    return;
   }
-  finishAll();
-  std::map<uint64_t, id<MTLAccelerationStructure>> keep;
-  for (size_t z = 0; z < o.zones.size(); z++) {
-    // the standing part of a zone is a row of runs whose lengths are powers of two: each stone is built into few
-    // structures over the whole work
-    const Order::Zone& q = o.zones[z];
-    uint32_t c = stand.parts[z], lo = 0;
-    if (q.old && q.group == 1) {
-      for (size_t i = 0; i < wholeKey.size(); i++)
-        if (wholeKey[i] == 8 + (int)z) {
-          [A addObject:whole[i]];
-          mask.push_back(MASK_SOLID);
-          ids.push_back(0);
-        }
-      continue;
-    }
-    for (uint32_t bit = 64; bit; bit >>= 1)
-      if (c & bit) {
-        uint32_t f = o.tri[q.s0 + q.cut[lo]], n = o.tri[q.s0 + q.cut[lo + bit]] - f;
-        uint64_t key = (uint64_t)z << 32 | lo << 16 | bit;
-        lo += bit;
-        if (!n) continue;
-        auto it = parts.find(key);
-        id<MTLAccelerationStructure> a = it == parts.end() ? nil : it->second;
-        if (!a) {
-          MTLPrimitiveAccelerationStructureDescriptor* p = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
-          p.geometryDescriptors = @[ triangles3(f, n) ];
-          p.usage = MTLAccelerationStructureUsagePreferFastIntersection;
-          a = n > 200000 ? compact(p) : build(cb, p);
-        }
-        keep[key] = a;
-        [A addObject:a];
-        mask.push_back(z == o.glass() ? MASK_GLASS : z == o.flames() ? MASK_FLAME : MASK_SOLID);
-        ids.push_back(0);
-      }
-  }
-  parts.swap(keep);
-  moveAll(cb, A, mask, ids);
+  moveAll(cb, A, mask, ids, cut);
   placeAll(cb, A, mask, ids);
+  if (part) stand.jump = false;
 }
-void Renderer::setScene(const Scene& s) {
+void Renderer::shedLand() {
+  const uint32_t e = order->end();
+  if (!land || e == order->ord.size()) return;
+  shed(scene->pos, scene->stones[order->ord[e]].v0);
+  shed(scene->idx, order->tri[e] * 3ull);
+  shed(scene->prim, order->tri[e]);
+}
+// the first corners and triangles of the scene, for the GPU
+Renderer::Mesh Renderer::share(size_t corners, size_t tris) {
+  auto part = [&](auto& row, size_t n) -> id<MTLBuffer> {
+    if (!n) return nil;
+    return [dev newBufferWithBytesNoCopy:row.data()
+                                  length:row.get_allocator().bytes(n)
+                                 options:MTLResourceStorageModeShared
+                             deallocator:nil];
+  };
+  return {part(scene->pos, corners), part(scene->idx, tris * 3), part(scene->prim, tris)};
+}
+void Renderer::setScene(Scene& s) {
   order.reset(new Order(s));
   const Order& o = *order;
+  arrange(s, o);
+  scene = &s;
   triangles = s.idx.size() / 3;
+  const uint32_t e = o.end();
+  works = share(e < o.ord.size() ? s.stones[o.ord[e]].v0 : s.pos.size(), o.tri[e]);
   showsAll = false;
-  whole = nil;
-  rest = nil;
+  land = rest = nil;
   partFree = false;
   parts.clear();
-  posB = [dev newBufferWithBytes:s.pos.data() length:s.pos.size() * 12 options:MTLResourceStorageModeShared];
-  idxB = [dev newBufferWithLength:s.idx.size() * 4 options:MTLResourceStorageModeShared];
-  primB = [dev newBufferWithLength:s.prim.size() * 16 options:MTLResourceStorageModeShared];
-  {
-    uint32_t* I = (uint32_t*)idxB.contents;
-    Prim* P = (Prim*)primB.contents;
-    const Scene* sp = &s;
-    const Order* op = &o;
-    size_t N = o.ord.size();
-    dispatch_apply(64, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t j) {
-      for (size_t i = N * j / 64; i < N * (j + 1) / 64; i++) {
-        const Stone& q = sp->stones[op->ord[i]];
-        memcpy(I + op->tri[i] * 3ull, &sp->idx[q.i0], q.in * 4ull);
-        memcpy(P + op->tri[i], &sp->prim[q.i0 / 3], q.in / 3 * 16ull);
-      }
-    });
-  }
   candles = s.candles;
   winT.clear();
   winAt.clear();
@@ -782,9 +776,12 @@ void Renderer::sky(id<MTLCommandBuffer> cb, const Weather& w) {
   else {
     const bool still = same(w, lit.drawn, 0);
     if (still && lit.parts == 8) return;
+    s.fast = !same(w, lit.drawn, 1);
+    lit.due += s.fast ? std::max(fresh, .5f) : fresh;
+    if (lit.due < 1) return;
+    lit.due = 0;
     lit.parts = still ? lit.parts + 1 : 1;
     s.turn = 1 + lit.turn++ % 8;
-    s.fast = !same(w, lit.drawn, 1);
     s.viewX = U.camX;
     s.viewY = U.camY;
     s.viewZ = U.camZ;
@@ -872,7 +869,6 @@ void Renderer::bindScene(id<MTLComputeCommandEncoder> c) {
   [c setBytes:&U length:sizeof U atIndex:0];
   [c setAccelerationStructure:tlas atBufferIndex:1];
   for (id<MTLAccelerationStructure> a in blas) [c useResource:a usage:MTLResourceUsageRead];
-  [c useResource:primB usage:MTLResourceUsageRead];
   id<MTLBuffer> B[] = {winB, candleB, instB, lit.cdf, lit.vis, lit.cache, dynB};
   for (int i = 0; i < 7; i++) [c setBuffer:B[i] offset:0 atIndex:2 + i];
   [c setTexture:lit.sky atIndex:0];
@@ -1049,7 +1045,7 @@ void Renderer::encode(id<MTLCommandBuffer> cb, const View& v, const Weather& w, 
     [c0 waitUntilCompleted];
     lit.skyReady = true;
   } else sky(cb, w);
-  raise(cb);
+  raise(cb, cut);
   if (soon.asked) warm(cb, time);
   if (cut) accN = 0;
   // after a cut the eye settles at once
@@ -1131,11 +1127,13 @@ void Renderer::encode(id<MTLCommandBuffer> cb, const View& v, const Weather& w, 
   if (!c) c = pass(cb, nil, "light grid");
   bindScene(c);
   {
-    // Rays are slow between flying stones, and a cell asks its lights one after the other: in the opened church only
-    // some of them in each picture
-    bool busy = !stand.finished;
-    GridU g = {busy ? 8u : 16u, (frameNo * (busy ? 3 : 7)) % (busy ? 8 : 16), 1, busy ? .6f : .82f, 1};
-    if (stand.open.front < 900) g.every = 9;
+    // A cell asks its lights one after the other, and the pass lasts as long as its slowest cell. So many cells ask
+    // only some of their lights in each picture. Both cycles together reach every light of every cell, because their
+    // lengths have no common factor. Rays are slow between flying stones: there the cells ask even fewer
+    const bool busy = !stand.finished;
+    const uint turns = busy ? 2 / std::max(fresh, .5f) : 4 / fresh;
+    GridU g = {turns, frameNo % turns, 1, busy ? .6f : .82f, 5};
+    if (stand.open.front < 900) g = {8, frameNo * 3 % 8, 1, .6f, 9};
     if (!lit.gridReady) g = {1, 0, 6, 0, 1};
     lit.gridReady = true;
     [c setBytes:&g length:sizeof g atIndex:9];
@@ -1307,6 +1305,7 @@ void Renderer::encode(id<MTLCommandBuffer> cb, const View& v, const Weather& w, 
     id<MTLCounterSampleBuffer> sb = stamps;
     auto* out = &passes;
     auto* paths = &pathTime;
+    auto* renew = &renewTime;
     [cb addCompletedHandler:^(id<MTLCommandBuffer> b) {
       NSData* d = [sb resolveCounterRange:NSMakeRange(0, n)];
       if (!d) return;
@@ -1314,8 +1313,11 @@ void Renderer::encode(id<MTLCommandBuffer> cb, const View& v, const Weather& w, 
       out->clear();
       for (int i = 0; i + 1 < n; i += 2) out->push_back({names[i / 2], (t[i + 1].timestamp - t[i].timestamp) / 1e6});
       const double all = (b.GPUEndTime - b.GPUStartTime) * 1e3;
+      float now = 0;
       for (auto& p : *out)
         if (p.first == "paths") *paths = (float)p.second;
+        else if (p.first == "sky" || p.first == "light grid") now += (float)p.second;
+      *renew = mix(renew->load(), now, .3f);
       out->push_back({"whole frame", all});
     }];
   }
@@ -1600,7 +1602,7 @@ Echo Renderer::heard(const Ears& e) {
 }
 Echo Renderer::hear(f3 src, f3 face, float narrow, f3 ear, f3 look, int rays) {
   id<MTLCommandBuffer> c0 = [queue commandBuffer];
-  raise(c0);
+  raise(c0, true);
   frameNo++;
   [c0 commit];
   [c0 waitUntilCompleted];

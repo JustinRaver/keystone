@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Renders the two films in 4K with 60 pictures a second into film/.   ./film.sh cathedral   2:54 long, 25 minutes of work
 #                                                                     ./film.sh fall        0:33 long, 7 minutes of work
-#                                                                     ./film.sh title       the first picture as a still, with far more light; 2 minutes
+#                                                                     ./film.sh title       the first picture as a still, with far more light; 1 minute
 #                                                                     ./film.sh share       the first film again, in 1080p and H.264, for places that take no 4K
 # More options go to the tool: OUT=out/try ./film.sh fall --from 9 --to 10
 set -e

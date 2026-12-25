@@ -42,6 +42,7 @@ film() {   # in shots, because one file of the page may have 32 MB only; each ke
   KEYS=$(python3 -c "print(','.join('%.6f' % (float(x) - .002) for x in '$CUTS'.split(',')))")
   ffmpeg -v error -y -hwaccel videotoolbox -i film/keystone-4k60.mp4 -vf "scale=1920:1080:flags=lanczos,fps=30" $x264 -level 4.1 -crf 24 -maxrate 14M -bufsize 20M -g 120 -threads 9 -force_key_frames $KEYS -c:a aac_at -b:a 160k -movflags +frag_keyframe+empty_moov+default_base_moof $W/film.mp4
   python3 web/split.py $W/film.mp4 $P/film $CUTS
+  ffmpeg -v error -y -i film/keystone-4k60.mp4 -frames:v 1 -vf "scale=1200:-2:flags=lanczos,format=yuvj420p" -q:v 2 $P/pictures/title.jpg   # for links to the page
 }
 small() {   # one small file for phones that cannot join the shots
   for i in 1 2; do ffmpeg -v error -y -hwaccel videotoolbox -i film/keystone-4k60.mp4 -vf "scale=1280:720:flags=lanczos,fps=30" $x264 -b:v 1240k -maxrate 4M -bufsize 8M -threads 9 -pass $i -passlogfile $W/two $([[ $i == 1 ]] && echo -an -f null /dev/null || echo -c:a aac_at -b:a 128k -movflags +faststart $P/film/small.mp4); done
@@ -52,5 +53,6 @@ app() { python3 web/photos.py $W; for i in sound build light weight; do jpeg $W/
 
 (( $# )) || set -- top work day pair places stills film small fall app
 for step; do echo "$step:"; $step; done
+sips -s format png -Z 64 build/data/Keystone.icns --out $P/pictures/icon.png >/dev/null
 cp web/index.html $P/
 du -sh $P | cut -f1
